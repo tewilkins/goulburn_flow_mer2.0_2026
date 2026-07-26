@@ -1,0 +1,1555 @@
+---
+title: "Flow-MER 2.0 2025 Goulburn River Selected Area Scientific Report - Crustacean data analysis and outputs."
+author: "Thomas Wilkins, Angus Webb, Wim Bovill, Claudette Keller"
+format:
+  docx:
+    reference-doc: template.docx
+    toc: true
+    link-citations: true
+    number-sections: false
+editor: visual
+citecolor: default
+bibliography: references.bib
+csl: csiro.csl
+---
+
+```{r}
+#| label: setup
+#| include: false
+#| warning: false
+#| message: false
+#| echo: false
+
+# Load packages
+source("code/functions.R")
+source("code/CEWH_palette.R")
+
+load_packages(c("tidyverse", "rstan", "ggplot2", "loo"))
+
+# setup
+proj_seed <- 56024
+set.seed(proj_seed)
+
+```
+
+\nextpage
+
+## 1. Introduction
+
+This document details the analysis of in-stream crustacean occurrence, condition and spawning in the Goulburn River, spanning two sampling seasons (2024 to 2025, and 2025 to 2026). For this analysis, we were interested in predicting the effects of exposure to spring fresh flow delivery on the lipid content of *Paratya* sp., abundances of crustacean aggregate groups (Decapoda, immature Decapoda, and zooplankton), abundances and biomass of Decapoda (*Caridina mccullochi*, *Cherax* sp., *Macrobrachium australiense*, and *Paratya australiensis*) and spawning in Decapoda, developed within the Bayesian framework of Stan [@gelman2015; @carpenter2017]. Each analysis leverages a Before-After-Control-Impact (BACI) design to determine the influence of spring fresh after exposure, and infer effects of spring fresh flow by comparing endpoints in the impacted and control groups (see @fig-baci_diagram).
+
+```{r}
+#| label: fig-baci_diagram
+#| fig-cap: "Schematic diagram of a Before-After-Control-Impact (BACI) design, showing hypothetical responses of control and impact sites before and after exposure to a spring fresh flow. The effect of impact is shown by the difference in response between control and impact sites, while the effect of spring fresh is shown by the difference in response before and after exposure. The interaction between these two effects (the BACI effect) is shown by the difference in the change in response between control and impact sites."
+#| fig.width: 6
+#| fig.height: 4
+#| warning: false
+#| message: false
+#| echo: false
+
+set_colours()
+
+# Set up plotting area
+par(mar = c(4, 6, 0, 0))
+plot(1, 1, type = "n", xlim = c(0.5, 2.5), ylim = c(0, 3),
+     xaxt = "n", yaxt = "n", xlab = "Time", ylab = "")
+
+axis(1, at = c(1, 2), labels = c("Before", "After"), cex.axis = 0.8)
+axis(2, at = c(0.75, 2.25), labels = c("Baseline", "Response to\nspring fresh"), las = 1, cex.axis = 0.8)
+
+# Example response values
+control_before <- 0.75
+control_after  <- 0.75
+impact_before  <- 0.75
+impact_after   <- 2.25  # effect of impact
+
+# Add arrows/segments to show trajectories
+arrows(1, control_before, 2, control_after, col = col1, lwd = 2, length = 0.1)
+arrows(1, impact_before,  2, impact_after,  col = col3,  lwd = 2, length = 0.1)
+
+# Add points
+points(c(1, 2), c(control_before, control_after), pch = 16, col = col1, cex = 1.5)
+points(c(1, 2), c(impact_before, impact_after),   pch = 16, col = col3,  cex = 1.5)
+
+# Labels
+text(2.2, control_after, "Control", col = col1, pos = 3, cex = 1.1)
+text(2.2, impact_after,  "Impact",  col = col3,  pos = 3, cex = 1.1)
+
+
+```
+
+Using Bayesian modelling methods, we have addressed the following questions relating to in-stream crustaceans in study sites across the Goulburn River and Northern Victorian Territories:
+
+1.  Does the spring fresh influence the lipid content of *Paratya* sp.?
+
+2.  Does the spring fresh influence the abundance of benthic crustacea and zooplankton?
+
+3.  Does the spring fresh influence spawning by benthic crustacean species?
+
+Sections 1 and 2 of this document should be useful for preparing the chapter in the annual scientific report. Later sections provide greater technical details of the modelling and are not suitable for the general report.
+
+### 1.1. Model overview
+
+The model was specified as a hierarchical mixed-effects model for predicting changes in observations of each crustacean ecological indicator (*Paratya* sp. lipid content, crustacean occurrence and spawning success), with fixed effects of spring fresh (before/after) and impact (control/impact), and a random effect of site to account for differences between locations. The model structure for *Paratya* sp. lipid content was specified as a Gaussian model, predicting observed lipid content ($y_i$) as a function of the linear predictor $\mu_i$ and standard deviation $\sigma$:
+
+$$
+\begin{align}
+y_i &\sim Normal(\mu_i, \sigma) \\
+\mu_i &= \alpha + \alpha_{site[j]} + \beta_{1[j]} \cdot A_i + \beta_{2[j]} \cdot I_i + \beta_{3[j]} \cdot A_i \cdot I_i
+\end{align}
+$$ {#eq-lipid_lp}
+
+In @eq-lipid_lp, $\alpha$ represents a global intercept across all samples, and regression slopes $\beta_1$, $\beta_2$ and $\beta_3$ imply coefficients fitted to the BACI design terms. $A_i$ is a binary predictor denoted as 0 or 1, indicating that an observation $i$ is recorded before (0) or after (1) the spring fresh delivery. $I_i$ is also a binary predictor, indicating impact through exposure (1) or control through non-exposure (0) to the spring fresh in each observation $i$.
+
+We modelled abundance ~~and spawning success~~ using a stacked species distribution model, where each species’ abundance is estimated with independent site-level regression terms, and assemblage-level patterns are inferred by aggregating across species [@elith2009]. ~~For spawning success, the number of eggs was modelled as a Poisson response without aggregation across taxa.~~ The BACI design was implemented similarly to lipid content ([@eq-lipid_lp]), but with a Poisson likelihood to account for count data, and indexing the full linear predictor set by taxon ($t$) ([@eq-poisson_lp]). This model incorporates uncorrelated error into the linear predictor with $\epsilon$, indexed by observation $i$ and taxon $t$:
+
+$$
+\begin{align}
+y_{i,j} &\sim Poisson(\lambda_{i,j}) \\
+log(\lambda_{i,t}) &= \alpha_t + \alpha_{site[j,t]} + \beta_{1[j,t]} \cdot A_i + \beta_{2[j,t]} \cdot I_i + \beta_{3[j,t]} \cdot A_i \cdot I_i + \epsilon_{i,t}
+\end{align}
+$$ {#eq-poisson_lp}
+
+This model specification allowed us to estimate taxon-specific abundances while also producing assemblage- and site-level estimates, which helped improve inference for rare or data-deficient taxa [see @mcelreath2020statistical]. To model biomass of crustaceans (in $mg/m^3$), we specified the model fit log-transformed biomass (adding 0.01 to each observation because of the presence of some zeroes) to a normal distribution ([@eq-lognorm_lp]):
+
+$$
+\begin{align}
+log(y_{i,j} + 0.01) &\sim Normal(\mu_{i,j}, \epsilon_j) \\
+\mu_{i,t} &= \alpha_t + \alpha_{site[j,t]} + \beta_{1[j,t]} \cdot A_i + \beta_{2[j,t]} \cdot I_i + \beta_{3[j,t]} \cdot A_i \cdot I_i 
+\end{align}
+$$ {#eq-lognorm_lp}
+
+## 2. Results and graphical outputs
+
+The results of the model are presented in the following sections:
+
+1.  Estimated effect sizes for the effects of spring fresh BACI terms on *Paratya* sp. lipid content ([@fig-lipid_content]).
+
+2.  Marginal effects of spring fresh on *Paratya* sp. lipid content ([@fig-predicted_lipids]).
+
+3.  Predicted abundances of benthic crustaceans and zooplankton before and after the spring fresh ([@fig-predicted_abundance]).
+
+4.  Predicted taxon abundance and biomass of decapods before and after the spring fresh ([@fig-abundance_biomass_by_taxon]).
+
+5.  ~~Predicted spawning success of benthic crustaceans before and after the spring fresh ([@fig-spawning]).~~
+
+### 2.1. Effect of spring fresh BACI terms on *Paratya* sp. lipid content
+
+We assessed the influence of spring fresh delivery on the lipid content of *Paratya* sp. by estimating the posterior distributions of regression coefficients for the BACI design terms (spring fresh effect, impact effect, and their interaction), as well as site-level random effects ([@fig-lipid_content]). If the posterior distribution of an effect did not include 0 within a 95% Bayesian Credible Interval (BCI), then the effect was considered noteworthy (analogous to significance in frequentist statistics). The direction of the effects are interpreted as follows:
+
+-   **I**: The effect of impact (I) indicates whether lipid content differs between control and impact sites, regardless of spring fresh delivery.
+
+-   **A**: The effect of spring fresh (A) indicates whether lipid content differs before and after the spring fresh, regardless of impact status.
+
+-   **AI**: The interaction effect (AI) indicates whether the effect of spring fresh differs between control and impact sites. If the spring fresh is directly influencing lipid content, we would expect to see a non-zero effect of **AI**.
+
+The effect of impact (I) was positive and strong for all sites, but did not differ between control and impact sites [@fig-lipid_content]. The post-spring fresh effect (A) was weak and the 95% Bayesian Credible Intervals overlapped zero for all impact sites. In control sites, the post-spring fresh effect was positive. The interaction effect (AI) was near 0 and the 95% Bayesian Credible Intervals overlapped zero for all sites, indicating the spring fresh did not directly influence lipid content.
+
+The site random effects showed considerable variation between sites that was not explained by the BACI terms. In particular, *Paratya* sp. at control sites (Kirwan's Bridge and King Parrot Creek) had higher lipid content than impact sites, regardless of spring fresh delivery.
+
+```{r}
+#| label: fig-lipid_content
+#| fig-cap: "Posterior distributions of regression coefficients for the effects of spring fresh (A), impact (I), their interaction (AI), and site random effects on Paratya sp. lipid content (%). Points represent posterior medians, and lines represent 95% Bayesian Credible Intervals. Sites 1-6 are impact sites, and sites 7-8 are control sites."
+#| fig.width: 8
+#| fig.height: 6
+#| warning: false
+#| message: false
+#| echo: false
+
+# Load draws
+draws_lipids <- readRDS("draws/draws_lipids.RData")
+
+# Load data
+biomarkers_standata <- readRDS("data/crustacea/biomarkers_standata.RData")
+biomarkers <- readRDS("data/crustacea/biomarkers.RData")
+
+# Get site numbers as per Stan model:
+site_no <- as.integer(as.factor(biomarkers$`Site code`))
+biomarkers$site_no <- site_no
+
+# Create a lookup table for labels:
+site_lookup <- unique(biomarkers[,c("site_no", "Site code", "Site", "impact")])
+site_lookup <- site_lookup[order(site_lookup$site_no),]
+
+# Remove "Goulburn River at " from site names:
+site_lookup$Site <- gsub("  ", " ", site_lookup$Site) # Remove double spaces
+site_lookup$Site <- gsub("Goulburn River at ", "", site_lookup$Site)
+site_lookup$Site <- gsub(" at Goulburn Valley Highway", "", site_lookup$Site)
+
+# Create empty lists for quantiles:
+beta_I_list <- list()
+beta_A_list <- list()
+beta_AI_list <- list()
+a_site_list <- list()
+
+# Summarise quantiles for each site (s):
+n_site <- biomarkers_standata$n_site # number of sites
+for (s in 1:n_site){
+  beta_I_list[[s]] <- quantile(draws_lipids$beta_I[,s], probs = c(0.025, 0.5, 0.975))
+  beta_A_list[[s]] <- quantile(draws_lipids$beta_A[,s], probs = c(0.025, 0.5, 0.975))
+  beta_AI_list[[s]] <- quantile(draws_lipids$beta_baci[,s], probs = c(0.025, 0.5, 0.975))
+  a_site_list[[s]] <- quantile(draws_lipids$a_site[,s], probs = c(0.025, 0.5, 0.975))
+}
+
+# convert lists into dataframes:
+beta_I <- do.call(rbind.data.frame, beta_I_list)
+beta_A <- do.call(rbind.data.frame, beta_A_list)
+beta_AI <- do.call(rbind.data.frame, beta_AI_list)
+a_site <- do.call(rbind.data.frame, a_site_list)
+
+# create useful and common names between dataframes:
+colnames(beta_I) <- colnames(beta_A) <- colnames(beta_AI) <- colnames(a_site) <- c("low", "median", "high")
+beta_I$site_no <- beta_A$site_no <- beta_AI$site_no <- a_site$site_no <- 1:8
+beta_I$Site <- beta_A$Site <- beta_AI$Site <- a_site$Site <- site_lookup$Site[1:8]
+
+# add variable name to each dataframe then combine:
+beta_I$var <- "I"
+beta_A$var <- "A"
+beta_AI$var <- "AI"
+a_site$var <- "site"
+BACI_quants <- rbind(beta_I, beta_A, beta_AI, a_site)
+
+### Coefficient plot code
+
+# Variable names:
+vars <- c("I","A","AI","site")
+lo <- layout(matrix(c(1:4,5,5,5,5),nrow = 2, byrow=TRUE),heights = c(10, 2), widths = c(14,rep(10,3)))
+
+seti <- BACI_quants[BACI_quants$var == "I",]
+iorder <- c(8:4, 2, 3, 1)
+
+for(i in 1:length(vars)){
+  # set first column with margins to allow axis tick labels
+  if(i == 1){
+    par(mar = c(2,10,3,1))
+  } else {
+    par(mar = c(2,1,3,1))
+  }
+  seti <- BACI_quants[BACI_quants$var == vars[i],]
+  seti <- seti[iorder,]
+  plot(c(seti$low,seti$high),rep(iorder,2),type = 'n', axes = FALSE, xlab = "",ylab="")
+  
+  # Horizontal 0 line
+  abline(v = 0, lty = 3)
+  
+  # Draw BCI lines
+  for(j in 1:nrow(seti)){
+    lines(c(seti$low[j],seti$high[j]),c(j,j))
+  }
+  
+  # Plot points
+  for (p in 1:nrow(seti)){
+    if (p %in% c(7,8)){
+      points(seti$median[p], p, pch = 21, bg = "white")
+      seti$Site[p] <- paste0(seti$Site[p], "\n(Control)")
+  } else {
+      points(seti$median[p], p, pch = 21, bg = "black")
+      seti$Site[p] <- paste0(seti$Site[p], "\n(Impact)")
+    }
+  }
+
+  title(main = vars[i], line = 1)
+  
+  axis(1); 
+  if(i == 1){
+    labels <- seti$Site
+  }else{
+    labels <- rep("",nrow(seti))
+  }
+  axis(2, at= 1:nrow(seti), labels = labels, las= 1, cex = 0.4)
+  box(bty = "l")
+}
+plot.new();
+title(xlab = "Regression coefficient", line = -2, cex.lab = 1.5)
+
+
+```
+
+### 2.2. Estimated marginal effects of spring fresh on *Paratya* sp. lipid content
+
+We estimated the influence of spring fresh delivery on the lipid content of *Paratya* sp. by modelling the observed lipid content with two latent (unobserved) parameters: unpooled or "raw" site-level estimates ($\tilde\beta_j$), and mean estimates pooled across all sites ($\hat\beta$) ([@eq-hat_beta]). This model specification improves estimates for observable effects ($\beta_j$), but also permits direct inference of marginal likelihood estimates (see **section 4.1.1** for more detail). In this case, we directly model the influence of spring fresh, while accounting for differences between sites, with $\hat\beta$:
+
+$$
+\hat\beta = \beta_j - \tilde\beta_j
+$$ {#eq-hat_beta}
+
+The estimated marginal effects of spring fresh on *Paratya* sp. lipid content are shown in the plot below. The marginal estimated median lipid content of *Paratya* sp. was higher at the impacted sites than the control sites, both before and after the spring fresh ([@fig-predicted_lipids]). This may indicate the importance of legacy effects of flow regulation on the condition of *Paratya* sp. in the Goulburn River. Overall, there was little evidence of a benefit of the spring fresh for lipid content in *Paratya* sp.
+
+```{r}
+#| label: fig-predicted_lipids
+#| fig-cap: "Estimated marginal lipid content (%) of Paratya sp. before and after the spring fresh, marginalised across all sites. Points represent posterior medians, and lines represent 95% Bayesian Credible Intervals."
+#| fig.width: 8
+#| fig.height: 6
+#| warning: false
+#| message: false
+#| echo: false
+
+set_colours()
+# show_colours()
+
+# Load draws and standata:
+draws_lipids <- readRDS("draws/draws_lipids.RData")
+biomarkers_standata <- readRDS("data/crustacea/biomarkers_standata.RData")
+biomarkers <- readRDS("data/crustacea/biomarkers.RData")
+
+### Predicted lipid content before and after spring fresh:
+# Create empty lists for quantiles:
+pred_lipids <- array(NA, dim = c(nrow(draws_lipids$alpha), 2, 2))
+# Loop through before/after (t), and control/impact (c):
+for (t in 1:2){
+  if (t == 1){A = 0} else {A = 1}
+  for (c in 1:2){
+    if (c == 1){I = 0} else {I = 1}
+    pred_lipids[,t,c] <- draws_lipids$alpha + draws_lipids$mu_site +
+      (draws_lipids$mu_beta_A * A) + 
+      (draws_lipids$mu_beta_I * I) + 
+      (draws_lipids$mu_beta_baci * A * I)
+  }
+}
+
+### summarise quantiles
+pred_lipids_quants_C <- pred_lipids_quants_I <- matrix(NA, nrow = 2, ncol = 3)
+for (t in 1:2){
+  pred_lipids_quants_C[t,] <- quantile(pred_lipids[,t,1], probs = c(0.025, 0.5, 0.975))
+  pred_lipids_quants_I[t,] <- quantile(pred_lipids[,t,2], probs = c(0.025, 0.5, 0.975))
+}
+
+# Summarise quantiles in a dataframe:
+pred_lipids_quants_C <- as.data.frame(pred_lipids_quants_C)
+colnames(pred_lipids_quants_C) <- c("low", "median", "high")
+pred_lipids_quants_C$type <- "Control"
+pred_lipids_quants_C$time <- c("Before", "After")
+pred_lipids_quants_I <- as.data.frame(pred_lipids_quants_I)
+colnames(pred_lipids_quants_I) <- c("low", "median", "high")
+pred_lipids_quants_I$type <- "Impact"
+pred_lipids_quants_I$time <- c("Before", "After")
+
+lipids_df <- rbind(pred_lipids_quants_C, pred_lipids_quants_I)
+
+### plot lipids_df:
+par(mar = c(5,10,4,2))
+
+# Set order of time factor (Before, After):
+lipids_df$time <- factor(lipids_df$time, levels = c("Before", "After"))
+
+ggplot(lipids_df, aes(x = time, y = median, color = type)) +
+  geom_point(position = position_dodge(width = 0.5), size = 3) +
+  geom_errorbar(aes(ymin = low, ymax = high), width = 0.2, position = position_dodge(width = 0.5)) +
+  labs(y = "Predicted lipid content (%)", x = "") +
+  scale_color_manual(values = c("Control" = col1, "Impact" = col3)) +
+  theme_bw() + 
+  theme(text = element_text(size = 16),
+        legend.title = element_blank(),
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        legend.position = "right")
+
+
+```
+
+### 2.3. Effect of spring fresh on community decapod and zooplankton abundances
+
+We estimated the influence of spring fresh delivery on the abundances of benthic crustaceans and zooplankton by predicting abundances before and after the spring fresh, while accounting for differences between sites ([@fig-predicted_abundance]). Similar to marginal effects of lipid content, we modelled the observed abundances with unpooled site-level estimates and mean estimates pooled across all sites (see **section 4.1.2** for more detail). This permitted direct inference of marginal likelihood estimates for abundances of benthic crustaceans and zooplankton, which was then aggregated across taxa to estimate assemblage-level abundances. For sites where a taxon was not detected at all, we assumed that the abundance was zero.
+
+The effect of spring fresh on estimated benthic crustacean abundance was weak, with overlapping 95% Bayesian Credible Intervals between control and impact sites, as well as before and after exposure [@fig-predicted_abundance]. The estimated abundances for immature crustaceans were much higher and much for variable after the delivery of the spring fresh, though there were no noteworthy differences between the impact and control, in either before or after cases. The estimated abundances for zooplankton were slightly higher after the spring fresh, but the 95% Bayesian Credible Intervals overlapped between control and impact cases. Both benthic crustacean and zooplankton abundances suggest that delivery of the spring fresh flow may not greatly influence crustacean abundances in the Goulburn River.
+
+```{r}
+#| label: fig-predicted_abundance
+#| fig-cap: "Estimated marginal abundance of crustaceans before and after the spring fresh, marginalised across all sites. Points represent posterior medians, and lines represent 95% Bayesian Credible Intervals."
+#| fig.width: 8
+#| fig.height: 8
+#| warning: false
+#| message: false
+#| echo: false
+
+set_colours()
+# show_colours()
+
+# Load draws and standata:
+draws_multitaxon_ab <- readRDS("draws/draws_multitaxon_ab.RData")
+occurrence_standata <- readRDS("data/crustacea/occurrence_standata.RData")
+samples <- readRDS("data/crustacea/crustacea_samples.RData")
+
+# Load data
+occurrence <- readRDS("data/crustacea/crustacea_biota.RData")
+samples <- readRDS("data/crustacea/crustacea_samples.RData")
+
+# Estimate abundance from regression terms:
+### Predicted lipid content before and after spring fresh:
+n_taxa <- occurrence_standata$n_taxa
+benthos <- colnames(occurrence_standata$ab)[1:4] # This is likely to change in future years
+immature <- colnames(occurrence_standata$ab)[5] # The only column of immature crustaceans
+zooplankton <- colnames(occurrence_standata$ab)[6:n_taxa] # This is also likely to change in future years
+
+# Create empty lists for quantiles:
+pred_multitaxon <- array(NA, dim = c(n_taxa, nrow(draws_multitaxon_ab$alpha), 2, 2))
+# Loop through before/after (t), and control/impact (c):
+for (j in 1:n_taxa){
+  for (t in 1:2){
+    if (t == 1){A = 0} else {A = 1}
+    for (c in 1:2){
+      if (c == 1){I = 0} else {I = 1}
+      pred_multitaxon[j,,t,c] <- exp(draws_multitaxon_ab$alpha[,j] + draws_multitaxon_ab$mu_site[,j] +
+        (draws_multitaxon_ab$mu_beta_A[,j] * A) + 
+        (draws_multitaxon_ab$mu_beta_I[,j] * I) + 
+        (draws_multitaxon_ab$mu_beta_baci[,j] * A * I))
+    }
+  }
+}
+
+# Aggregate across taxa:
+benthos_p <- array(NA, dim = c(nrow(draws_multitaxon_ab$alpha), 2, 2))
+immature_p <- array(NA, dim = c(nrow(draws_multitaxon_ab$alpha), 2, 2))
+zooplankton_p <- array(NA, dim = c(nrow(draws_multitaxon_ab$alpha), 2, 2))
+for (t in 1:2){
+  if (t == 1){A = 0} else {A = 1}
+  for (c in 1:2){
+    if (c == 1){I = 0} else {I = 1}
+    benthos_p[,t,c] <- apply(pred_multitaxon[1:4,,t,c], 2, sum)
+    immature_p[,t,c] <- pred_multitaxon[5,,t,c]
+    zooplankton_p[,t,c] <- apply(pred_multitaxon[6:n_taxa,,t,c], 2, sum)
+  }
+}
+
+# Plot predicted abundance:
+### summarise quantiles
+
+benthos_abundance_quants_C <- benthos_abundance_quants_I <- matrix(NA, nrow = 2, ncol = 3)
+immature_abundance_quants_C <- immature_abundance_quants_I <- matrix(NA, nrow = 2, ncol = 3)
+zooplankton_abundance_quants_C <- zooplankton_abundance_quants_I <- matrix(NA, nrow = 2, ncol = 3)
+for (t in 1:2){
+  benthos_abundance_quants_C[t,] <- quantile(benthos_p[,t,1], probs = c(0.025, 0.5, 0.975))
+  benthos_abundance_quants_I[t,] <- quantile(benthos_p[,t,2], probs = c(0.025, 0.5, 0.975))
+  immature_abundance_quants_C[t,] <- quantile(immature_p[,t,1], probs = c(0.025, 0.5, 0.975))
+  immature_abundance_quants_I[t,] <- quantile(immature_p[,t,2], probs = c(0.025, 0.5, 0.975))
+  zooplankton_abundance_quants_C[t,] <- quantile(zooplankton_p[,t,1], probs = c(0.025, 0.5, 0.975))
+  zooplankton_abundance_quants_I[t,] <- quantile(zooplankton_p[,t,2], probs = c(0.025, 0.5, 0.975))
+}
+
+### Summarise quantiles in a dataframe:
+
+# Arrange benthic crustaceans into a dataframe:
+benthos_abundance_quants_C <- as.data.frame(benthos_abundance_quants_C)
+colnames(benthos_abundance_quants_C) <- c("low", "median", "high")
+benthos_abundance_quants_C$type <- "Control"
+benthos_abundance_quants_C$time <- c("Before", "After")
+benthos_abundance_quants_C$group <- "Benthic crustaceans"
+
+benthos_abundance_quants_I <- as.data.frame(benthos_abundance_quants_I)
+colnames(benthos_abundance_quants_I) <- c("low", "median", "high")
+benthos_abundance_quants_I$type <- "Impact"
+benthos_abundance_quants_I$time <- c("Before", "After")
+benthos_abundance_quants_I$group <- "Benthic crustaceans"
+
+# Arrange immature crustaceans into a dataframe:
+immature_abundance_quants_C <- as.data.frame(immature_abundance_quants_C)
+colnames(immature_abundance_quants_C) <- c("low", "median", "high")
+immature_abundance_quants_C$type <- "Control"
+immature_abundance_quants_C$time <- c("Before", "After")
+immature_abundance_quants_C$group <- "Immature crustaceans"
+
+immature_abundance_quants_I <- as.data.frame(immature_abundance_quants_I)
+colnames(immature_abundance_quants_I) <- c("low", "median", "high")
+immature_abundance_quants_I$type <- "Impact"
+immature_abundance_quants_I$time <- c("Before", "After")
+immature_abundance_quants_I$group <- "Immature crustaceans"
+
+# Arrange zooplankton into a dataframe:
+zooplankton_abundance_quants_C <- as.data.frame(zooplankton_abundance_quants_C)
+colnames(zooplankton_abundance_quants_C) <- c("low", "median", "high")
+zooplankton_abundance_quants_C$type <- "Control"
+zooplankton_abundance_quants_C$time <- c("Before", "After")
+zooplankton_abundance_quants_C$group <- "Zooplankton"
+
+zooplankton_abundance_quants_I <- as.data.frame(zooplankton_abundance_quants_I)
+colnames(zooplankton_abundance_quants_I) <- c("low", "median", "high")
+zooplankton_abundance_quants_I$type <- "Impact"
+zooplankton_abundance_quants_I$time <- c("Before", "After")
+zooplankton_abundance_quants_I$group <- "Zooplankton"
+
+# Combine all into a single dataframe for ggplot:
+abund_df <- rbind(benthos_abundance_quants_C, benthos_abundance_quants_I,
+                  immature_abundance_quants_C, immature_abundance_quants_I,
+                  zooplankton_abundance_quants_C, zooplankton_abundance_quants_I)
+
+### plot abund_df:
+par(mar = c(5,10,4,2))
+# Set order of time factor (Before, After):
+abund_df$time <- factor(abund_df$time, levels = c("Before", "After"))
+
+ggplot(abund_df, aes(x = time, y = median, color = type)) +
+  geom_point(position = position_dodge(width = 0.5), size = 3) +
+  geom_errorbar(aes(ymin = low, ymax = high), width = 0.2, position = position_dodge(width = 0.5)) +
+  labs(y = "Estimated marginal abundance\n(no. animals per sample)", x = "") +
+  scale_color_manual(values = c("Control" = col1, "Impact" = col3)) +
+  theme_bw() + 
+  theme(text = element_text(size = 16),
+        legend.title = element_blank(),
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        legend.position = "right") +
+  facet_wrap(~group, ncol = 1, scales = "free_y")
+
+```
+
+### 2.4. Effect of spring fresh on taxon occurrence and biomass
+
+To assess the influence of spring fresh delivery on the total abundance and biomass of crustaceans, we estimated abundances and biomasses while accounting for differences between sites ([@fig-abundance_biomass_by_taxon]). Similar to the estimated marginal effects of lipid content and abundance above, we modelled the observed abundances and biomass with unpooled site-level estimates and mean estimates pooled across all sites (see **section 4.1.2** for more detail). This permitted direct inference of marginal likelihood estimates for abundances and biomass of crustaceans. If the taxon was detected in only one of the before or after groups, we assumed that the abundance and biomass in the other group was zero. If the taxon was not detected in a site at all, we removed observations for that taxon in that site from the analysis.
+
+The estimated abundances and biomasses for most crustacean taxa did not change substantially after the spring fresh, as the 95% Bayesian Credible Intervals overlapped between control and impact cases [@fig-abundance_biomass_by_taxon]. For most species, the estimated abundances and biomass were slightly more variable after the spring fresh, but there were no noteworthy differences between the impact and control, in either before or after cases.
+
+The estimated abundances for immature decapods were higher and much more variable after the delivery of the spring fresh, though there were no differences predicted between the impact and control, in either before or after cases. Biomass did not differ between before and after the spring fresh for any taxa or aggregate groups. Both taxon-level abundances and biomasses suggest that delivery of the spring fresh flow may not greatly influence crustacean abundances or biomasses in the Goulburn River.
+
+```{r}
+#| label: fig-abundance_biomass_by_taxon
+#| fig-cap: "Estimated abundance and biomass of crustacean taxa (Paratya australiensis, Caridina mccullochi, Macrobrachium australiense, Cherax sp.) and aggregate groups (Immature Decapoda, Total Decapoda) before and after the spring fresh, marginalised across all sites. Each plot heading is shaded by ecological indicator (abundance: light grey, biomass: dark grey). Points represent posterior medians, and lines represent 95% Bayesian Credible Intervals."
+#| fig.width: 10
+#| fig.height: 6
+#| warning: false
+#| message: false
+#| echo: false
+
+library(ggh4x)
+
+set_colours()
+
+# show_colours()
+# Load draws and standata:
+# draws_multitaxon_ab <- readRDS("draws/draws_ab_vec.RData")
+draws_multitaxon_bm <- readRDS("draws/draws_bm_vec.RData")
+ab_bm_standata <- readRDS("data/crustacea/ab_bm_standata.RData")
+
+# Find taxon names and reference number in stan model:
+taxon_table <- unique(data.frame(taxon_no = ab_bm_standata$taxon_no, taxon_names = ab_bm_standata$taxon_names))
+taxon_names <- c(taxon_table$taxon_names[taxon_table$taxon_no])
+
+### ----------------
+### Occurrence model
+### ----------------
+
+# Estimate counterfactual occurrence probability from posterior coefficients in draws_multitaxon_bm:
+counterfactual_occurrence <- function(draws, I, A, j){
+
+  # First, expected occurrence probability:
+  eta_occ <-
+    draws$alpha_occ +
+    draws$taxon_occ[j] +
+    draws$betaI_occ[j] * I +
+    draws$betaA_occ[j] * A +
+    draws$betaBACI_occ[j] * I * A
+
+  # Get expected probability of occurrence:
+  p <- plogis(eta_occ)
+  return(p)
+}
+
+# Create a dataframe of predicted occurrence probability for each taxon, before and after the spring fresh, and for control and impact sites:
+expected_occurrence <- data.frame(
+  taxon = rep(taxon_names, each = 4),
+  taxon_no = rep(c(taxon_table$taxon_no), each = 4),
+  I = rep(c(0, 0, 1, 1), times = length(taxon_names)),
+  A = rep(c(0, 1, 0, 1), times = length(taxon_names)),
+  lower = NA,
+  median = NA,
+  upper = NA
+)
+
+# Add expected occurrence from posterior draws for each taxon and each combination of I and A:
+for (i in 1:nrow(expected_occurrence)){
+  expected_occurrence$lower[i] <- quantile(counterfactual_occurrence(draws_multitaxon_bm, expected_occurrence$I[i], expected_occurrence$A[i], expected_occurrence$taxon_no[i]), probs = 0.025)
+  expected_occurrence$median[i] <- quantile(counterfactual_occurrence(draws_multitaxon_bm, expected_occurrence$I[i], expected_occurrence$A[i], expected_occurrence$taxon_no[i]), probs = 0.5)
+  expected_occurrence$upper[i] <- quantile(counterfactual_occurrence(draws_multitaxon_bm, expected_occurrence$I[i], expected_occurrence$A[i], expected_occurrence$taxon_no[i]), probs = 0.975)
+}
+
+# Add expected total decapod occurrence by summing across taxa for each combination of I and A:
+
+
+# Plot expected occurrence probability:
+p1 <- ggplot(expected_occurrence, aes(x = factor(A, levels = c(0, 1), labels = c("Before", "After")), y = median, color = factor(I, levels = c(0, 1), labels = c("Control", "Impact")))) +
+  geom_point(position = position_dodge(width = 0.5), size = 3) +
+  geom_errorbar(aes(ymin = lower, ymax = upper), width = 0.2, position = position_dodge(width = 0.5)) +
+  labs(y = "Estimated occurrence probability", x = "") +
+  scale_color_manual(values = c("Control" = col1, "Impact" = col3)) +
+  theme_bw() + 
+  theme(text = element_text(size = 16),
+        legend.title = element_blank(),
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        legend.position = "right") +
+  facet_wrap(~taxon, scales = "free_y", ncol = 3)
+
+p1             
+             
+# Estimate abundance from posterior coefficients in draws_multitaxon_bm:
+counterfactual_biomass <- function(draws, I, A, j){
+
+  # First, expected occurrence probability:
+  eta_occ <-
+    draws$alpha_occ +
+    draws$taxon_occ[j] +
+    draws$betaI_occ[j] * I +
+    draws$betaA_occ[j] * A +
+    draws$betaBACI_occ[j] * I * A
+
+  # Get expected probability of occurrence:
+  p <- plogis(eta_occ)
+
+  # Then, expected biomass conditional on occurrence:
+  eta_bio <-
+    draws$alpha_bio +
+    draws$taxon_bio[j] +
+    draws$betaI_bio[j] * I +
+    draws$betaA_bio[j] * A +
+    draws$betaBACI_bio[j] * I * A
+
+  # Get expected biomass conditional on occurrence:
+  mu <- exp(eta_bio + draws$sigma[j]^2/2)
+
+  # Return final expected biomass (occurrence probability * expected biomass conditional on occurrence):
+  cf_biomass <- p * mu
+  return(cf_biomass)
+}
+
+# Create a dataframe of predicted abundance and biomass for each taxon, before and after the spring fresh, and for control and impact sites:
+expected_biomass <- data.frame(
+  taxon = rep(taxon_names, each = 4),
+  taxon_no = rep(c(taxon_table$taxon_no), each = 4),
+  I = rep(c(0, 0, 1, 1), times = length(taxon_names)),
+  A = rep(c(0, 1, 0, 1), times = length(taxon_names)),
+  lower = NA,
+  median = NA,
+  upper = NA
+)
+
+# add expected biomass quantiles for each taxon and each combination of I and A:
+for (i in 1:nrow(expected_biomass)){
+  expected_biomass$lower[i] <- quantile(counterfactual_biomass(draws_multitaxon_bm, expected_biomass$I[i], expected_biomass$A[i], expected_biomass$taxon_no[i]), probs = 0.025)
+  expected_biomass$median[i] <- quantile(counterfactual_biomass(draws_multitaxon_bm, expected_biomass$I[i], expected_biomass$A[i], expected_biomass$taxon_no[i]), probs = 0.5)
+  expected_biomass$upper[i] <- quantile(counterfactual_biomass(draws_multitaxon_bm, expected_biomass$I[i], expected_biomass$A[i], expected_biomass$taxon_no[i]), probs = 0.975)
+}
+
+# Add total decapod biomass by summing across taxa for each combination of I and A:
+total_decapod_biomass <- expected_biomass %>%
+  group_by(I, A) %>%
+  summarise(lower = sum(lower), median = sum(median), upper = sum(upper)) %>%
+  mutate(taxon = "Total Decapoda")
+
+total_decapod_biomass$taxon_no <- 0
+expected_biomass <- rbind(expected_biomass, total_decapod_biomass)
+
+# Plot as multi-panel ggplot:
+p2 <- ggplot(expected_biomass, aes(x = factor(A, levels = c(0, 1), labels = c("Before", "After")), y = median, color = factor(I, levels = c(0, 1), labels = c("Control", "Impact")))) +
+  geom_point(position = position_dodge(width = 0.5), size = 3) +
+  geom_errorbar(aes(ymin = lower, ymax = upper), width = 0.2, position = position_dodge(width = 0.5)) +
+  labs(y = "Estimated biomass (mg per sample)", x = "") +
+  scale_color_manual(values = c("Control" = col1, "Impact" = col3)) +
+  theme_bw() + 
+  theme(text = element_text(size = 16),
+        legend.title = element_blank(),
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        legend.position = "right") +
+  facet_wrap(~taxon, scales = "free_y", ncol = 3)
+
+p2
+
+
+```
+
+### ~~2.5. Effect of spring fresh on spawning by crustacean species~~
+
+~~We estimated the influence of spring fresh delivery on the spawning success of benthic crustaceans by predicting spawning success before and after the spring fresh, while accounting for differences between sites ([@fig-spawning]). Similar to marginal effects of lipid content and, moreso abundance, we modelled the observed spawning success with unpooled site-level estimates and mean estimates pooled across all sites (see **section 4.1.2** for more detail). This permitted direct inference of marginal likelihood estimates for spawning success in *Caridina mccullochi*, *Cherax* sp., *Macrobrachium australiense*, and *Paratya australiensis*.~~
+
+~~The effect of spring fresh on estimated spawning success was weak, with overlapping 95% Bayesian Credible Intervals between control and impact sites, as well as before and after exposure seen in *C. mccullochi*, *Cherax* sp. and *P. australiensis*[@fig-spawning]. The spawning success of *M. australiense* was slightly higher after the spring fresh, but the 95% Bayesian Credible Intervals overlapped between control and impact cases.~~
+
+```{r}
+#| label: fig-spawning
+#| fig-cap: "Estimated marginal spawning success of crustaceans before and after the spring fresh, marginalised across all sites. Points represent posterior medians, and lines represent 95% Bayesian Credible Intervals."
+#| fig.width: 8
+#| fig.height: 6
+#| warning: false
+#| message: false
+#| echo: false
+#| eval: false
+
+set_colours()
+# show_colours()
+
+# Load draws and standata:
+draws_spawning <- readRDS("draws/draws_spawning.RData")
+spawning_standata <- readRDS("data/crustacea/spawning_standata.RData")
+
+n_taxa <- spawning_standata$n_taxa
+
+# Also load abundance standata for taxon name indexing:
+ab_bm_standata <- readRDS("data/crustacea/ab_bm_standata.RData")
+taxon_table <- unique(data.frame(taxon_no = ab_bm_standata$taxon_no, taxon_names = ab_bm_standata$taxon_names))
+taxon_names <- c(taxon_table$taxon_names[taxon_table$taxon_no])
+
+# Estimate counterfactual occurrence probability from posterior coefficients in draws_multitaxon_bm:
+counterfactual_spawning <- function(draws, I, A, j){
+
+  # First, expected occurrence probability:
+  eta_occ <-
+    draws$alpha
+    + draws$a_taxon[j]
+    + draws$beta_I[j] * I
+    + draws$beta_A[j] * A
+    + draws$beta_baci[j] * I * A
+
+  # Get expected probability of occurrence:
+  p <- plogis(eta_occ)
+  return(p)
+}
+
+# Create a data frame to store predicted spawning success for each taxon, before and after the spring fresh, and for control and impact sites:
+expected_spawning <- data.frame(
+  taxon = rep(taxon_names, each = 4),
+  taxon_no = rep(c(taxon_table$taxon_no), each = 4),
+  I = rep(c(0, 0, 1, 1), times = length(taxon_names)),
+  A = rep(c(0, 1, 0, 1), times = length(taxon_names)),
+  lower = NA,
+  median = NA,
+  upper = NA
+)
+
+# Add expected probability of spawning from posterior draws for each taxon and each combination of I and A:
+for (i in 1:nrow(expected_spawning)){
+  expected_spawning$lower[i] <- quantile(counterfactual_spawning(draws_spawning, expected_spawning$I[i], expected_spawning$A[i], expected_spawning$taxon_no[i]), probs = 0.025)
+  expected_spawning$median[i] <- quantile(counterfactual_spawning(draws_spawning, expected_spawning$I[i], expected_spawning$A[i], expected_spawning$taxon_no[i]), probs = 0.5)
+  expected_spawning$upper[i] <- quantile(counterfactual_spawning(draws_spawning, expected_spawning$I[i], expected_spawning$A[i], expected_spawning$taxon_no[i]), probs = 0.975)
+}
+
+# Plot as multi-panel ggplot:
+p3 <- ggplot(expected_spawning, aes(x = factor(A, levels = c(0, 1), labels = c("Before", "After")), y = median, color = factor(I, levels = c(0, 1), labels = c("Control", "Impact")))) +
+  geom_point(position = position_dodge(width = 0.5), size = 3) +
+  geom_errorbar(aes(ymin = lower, ymax = upper), width = 0.2, position = position_dodge(width = 0.5)) +
+  labs(y = "Estimated egg presence (probability)", x = "") +
+  scale_color_manual(values = c("Control" = col1, "Impact" = col3)) +
+  theme_bw() + 
+  theme(text = element_text(size = 16),
+        legend.title = element_blank(),
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        legend.position = "right") +
+  facet_wrap(~taxon, scales = "free_y", ncol = 2)
+
+p3 
+
+# ### summarise quantiles
+# # add quantiles to an array for each species and each time/impact combination
+# spawning_quants_CB <- spawning_quants_IB <- spawning_quants_CA <- spawning_quants_IA <- matrix(NA, nrow = n_taxa, ncol = 3)
+# for (j in 1:n_taxa){
+#   spawning_quants_CB[j,] <- quantile(pred_spawning[j,,1,1], probs = c(0.025, 0.5, 0.975))
+#   spawning_quants_IB[j,] <- quantile(pred_spawning[j,,1,2], probs = c(0.025, 0.5, 0.975))
+#   spawning_quants_CA[j,] <- quantile(pred_spawning[j,,2,1], probs = c(0.025, 0.5, 0.975))
+#   spawning_quants_IA[j,] <- quantile(pred_spawning[j,,2,2], probs = c(0.025, 0.5, 0.975))
+# }
+# 
+# # Arrange into a dataframe
+# spawning_quants_CB <- as.data.frame(spawning_quants_CB)
+# spawning_quants_IB <- as.data.frame(spawning_quants_IB)
+# spawning_quants_CA <- as.data.frame(spawning_quants_CA)
+# spawning_quants_IA <- as.data.frame(spawning_quants_IA)
+#                                     
+# colnames(spawning_quants_CB) <- colnames(spawning_quants_IB) <- colnames(spawning_quants_CA) <- colnames(spawning_quants_IA) <- c("low", "median", "high")
+# 
+# spawning_quants_CB$taxon <- spawning_quants_IB$taxon <- spawning_quants_CA$taxon <- spawning_quants_IA$taxon <- taxon_names
+# spawning_quants_CB$type <- spawning_quants_CA$type <- "Control"
+# spawning_quants_IB$type <- spawning_quants_IA$type <- "Impact"
+# spawning_quants_CA$time <- spawning_quants_IA$time <- "After"
+# spawning_quants_CB$time <- spawning_quants_IB$time <- "Before"
+# 
+# spawning_df <- rbind(spawning_quants_CB, spawning_quants_IB, spawning_quants_CA, spawning_quants_IA)
+# 
+# ### plot spawning_df:
+# 
+# par(mar = c(5,10,4,2))
+# 
+# # Set order of time factor (Before, After):
+# spawning_df$time <- factor(spawning_df$time, levels = c("Before", "After"))
+# ggplot(spawning_df, aes(x = time, y = median, color = type)) +
+#   geom_point(position = position_dodge(width = 0.5), size = 3) +
+#   geom_errorbar(aes(ymin = low, ymax = high), width = 0.2, position = position_dodge(width = 0.5)) +
+#   labs(y = "Estimated marginal spawning success\n(no. eggs per animal)", x = "") +
+#   scale_color_manual(values = c("Control" = col1, "Impact" = col3)) +
+#   theme_bw() + 
+#   theme(text = element_text(size = 16),
+#         legend.title = element_blank(),
+#         panel.grid.major = element_blank(),
+#         panel.grid.minor = element_blank(),
+#         legend.position = "right") +
+#   facet_wrap(~taxon, ncol = 2, scales = "free_y")
+
+```
+
+### 2.6. Summary
+
+The key findings from the analysis are summarized below in relation to the two main research questions:
+
+1.  Does the spring fresh influence the lipid content of *Paratya* sp.?
+
+Across all 9 sites, the BACI interaction term **did not differ from 0**, indicating that the 2024 spring fresh did not directly influence lipid content. The control sites (King Parrot Creek and Kirwan's Bridge) predicted **slightly higher** lipid content than impact sites, regardless of BACI effects.
+
+When accounting for site-level variation, the estimated marginal lipid content was higher in impacted sites both before and after the spring fresh, suggesting that long-term flow regulation may have influenced lipid content in *Paratya* sp., but does not appear to be directly influenced by the spring fresh event.
+
+2.  Does the spring fresh influence the abundance of benthic crustacea and zooplankton?
+
+The effects of spring fresh on zooplankton and benthic crustacean abundances was **generally weak**, as differences between control and impact were not notably different (95% BCIs were overlapping). There was a **slight positive trend** in immature crustacean and zooplankton abundance after the spring fresh, but differences between control and impact were minimal.
+
+Effects of spring fresh on decapod species abundances and biomass were not observed, as differences between control and impact were not notably different.
+
+3.  ~~Does the spring fresh influence spawning by macrocrustacean species?~~
+
+~~The effects of spring fresh on spawning by *Caridina mccullochi*, *Cherax* sp., and *Paratya australiensis* were not seen, as differences between control and impact were not notably different (95% BCIs were overlapping).~~
+
+~~The spawning success of *Macrobrachium australiense* was slightly higher after the spring fresh, but the 95% Bayesian Credible Intervals overlapped between control and impact cases.~~
+
+\nextpage
+
+## 3. Analytical methods
+
+The following sections 3 and 4 are dedicated to the analytical methods and rationale used to develop and evaluate the model presented in this document. These sections are not intended to be reported in the final report, but are included here for transparency and reproducibility of the analyses.
+
+### 3.1. Preparing data for Stan
+
+The analyses in this document take inputs of various crustacean field data at eight sites along the Goulburn River and tributaries: Stewart's Bridge, Cemetery Bend, Murchison, Moss Road, Lord Road, McCoy's Bridge, King Parrot Creek, and Kirwan's Bridge. Data was collected in 2024 to 2025, covering periods before and after the delivery of spring fresh flows in September 2024. Three datasets were prepared for analysis in this document, taking inputs of the following field data:
+
+1.  Lipid content derived from *Paratya* sp. catches
+
+2.  Occurrences of all crustacea (benthic crustaceans and zooplankton)
+
+3.  Spawning by crustacean species (*Cherax* sp., *Caridina mccullochi*, *Macrobrachium australiense*, and *Paratya australiensis*)
+
+The dataset was compiled and cleaned in `data_management_GRANT_MER2.0_2025.qmd`. In the lipid content analysis, we removed observations from Broken Creek as there were no Parayta sp. observed after the spring fresh delivery. For crustacean abundances, we removed immature and damaged counts from the analysis. Zooplankton and benthic crustacea were modelled concurrently to improve numerical stability of the model estimates [@mcelreath2020statistical; @vehtari2021]. The following code chunk prepares the data for analysis in Stan:
+
+```{r}
+#| label: data-preparation
+#| include: false
+#| warning: false
+#| message: false
+
+### Biomarker data
+
+# Load data
+biomarkers <- readRDS("data/crustacea/biomarkers.RData")
+
+# Prepare data for Stan
+site_no <- as.integer(as.factor(biomarkers$`Site code`))
+year_no <- as.integer(as.factor(biomarkers$Year))
+A <- biomarkers$after
+I <- biomarkers$impact
+y <- biomarkers$`% lipid`
+
+biomarkers_standata <- list(
+  n_obs = nrow(biomarkers), # number of observations
+  n_site = length(unique(site_no)), # number of sites
+  n_year = length(unique(year_no)), # number of years
+  site_no = site_no, # site number
+  year_no = year_no, # year number
+  A = A, # after spring fresh (binary)
+  I = I, # impact (binary)
+  y = y # response variable (% lipid)
+)
+
+saveRDS(biomarkers_standata, "data/crustacea/biomarkers_standata.RData")
+
+### Occurrence data
+
+# Load data
+biota <- readRDS("data/crustacea/crustacea_biota.RData")
+samples <- readRDS("data/crustacea/crustacea_samples.RData")
+
+# Prepare data for Stan
+site_no <- as.integer(as.factor(samples$`Site code`))
+A <- samples$after
+I <- samples$impact
+
+# Create a presence-absence matrix for zooplankton taxa
+pa <- biota
+pa[pa > 1] <- 1
+pa$`Imm/Dam` <- NULL # remove immature/damaged individuals
+pa$`Imm/Dam.1` <- NULL # remove immature/damaged individuals
+pa <- as.matrix(pa)
+
+# Convert all values in pa to numeric:
+pa <- apply(pa, 2, as.numeric)
+
+# create abundance matrix
+ab <- biota
+ab$`Imm/Dam` <- NULL # remove immature/damaged individuals
+ab$`Imm/Dam.1` <- NULL # remove immature/damaged individuals
+ab <- as.matrix(ab)
+
+# Convert all values in ab to numeric:
+ab <- apply(ab, 2, as.numeric)
+
+occurrence_standata <- list(
+  n_obs = nrow(samples), # number of observations
+  n_taxa = ncol(pa), # number of taxa
+  n_site = length(unique(site_no)), # number of sites
+  site_no = site_no, # site number
+  A = A, # after spring fresh (binary)
+  I = I, # impact (binary)
+  pa = pa, # response variable (presence/absence matrix)
+  ab = ab
+)
+
+saveRDS(occurrence_standata, "data/crustacea/occurrence_standata.RData")
+
+### Biomass data
+
+# Load data - in vector form
+biomass_data <- readRDS("data/crustacea/biomass_biota_long.RData")
+log_biomass <- log(biomass_data$Biomass_mg + 0.01) # log-transform biomass data
+
+# Prepare data for Stan
+ab_bm_standata <- list(
+  n_obs = nrow(biomass_data), # number of observations
+  n_taxa = length(unique(biomass_data$species_no)), # number of taxa
+  n_site = length(unique(biomass_data$site_no)), # number of sites
+  n_year = length(unique(biomass_data$Year)), # number of years
+  taxon_no = biomass_data$species_no, # species number
+  taxon_names = biomass_data$Species, # species names
+  site_no = biomass_data$site_no, # site number
+  year_no = as.integer(as.factor(biomass_data$Year)), # year number
+  A = biomass_data$after, # after spring fresh (binary)
+  I = biomass_data$impact, # impact (binary)
+  biomass = biomass_data$Biomass_mg, # response variable (biomass data)
+  bm = log_biomass, # response variable (presence/absence matrix)
+  ab = biomass_data$Abundance # log-transformed biomass data
+)
+
+saveRDS(ab_bm_standata, "data/crustacea/ab_bm_standata.RData")
+
+# Load data - in matrix form
+# biomass <- readRDS("data/crustacea/biomass_biota.RData")
+# biomass <- as.matrix(biomass)
+# log_biomass <- log(biomass + 0.01) # log-transform biomass data
+# 
+# 
+# biomass_standata <- list(
+#   n_obs = nrow(samples), # number of observations
+#   n_taxa = ncol(biomass), # number of taxa
+#   n_site = length(unique(site_no)), # number of sites
+#   site_no = site_no, # site number
+#   A = A, # after spring fresh (binary)
+#   I = I, # impact (binary)
+#   bm = biomass, # response variable (presence/absence matrix)
+#   y = log_biomass # log-transformed biomass data
+# )
+# 
+# saveRDS(biomass_standata, "data/crustacea/biomass_standata.RData")
+
+### Spawning data
+
+spawning <- readRDS("data/crustacea/spawning.RData")
+
+# Prepare data for Stan
+site_no <- spawning$site_no
+year_no <- as.integer(as.factor(spawning$Year))
+taxon_no <- spawning$species_no
+A <- spawning$after
+I <- spawning$impact
+y <- spawning$eggs
+
+spawning_standata <- list(
+  n_obs = nrow(spawning), # number of observations
+  n_taxa = length(unique(taxon_no)), # number of taxa
+  n_site = length(unique(site_no)), # number of sites
+  n_year = length(unique(year_no)), # number of years
+  site_no = site_no, # site number
+  year_no = year_no, # year number
+  taxon_no = taxon_no, # taxon number
+  A = A, # after spring fresh (binary)
+  I = I, # impact (binary)
+  y = y # response variable (abundance matrix)
+)
+
+saveRDS(spawning_standata, "data/crustacea/spawning_standata.RData")
+
+
+```
+
+### 3.2. Sampling the model with Stan
+
+I assessed the model stability and efficiency by inspecting the diagnostic outputs of the model. Parameters were tuned to achieve the following conditions, based on recommendations by @vehtari2021:
+
+-   No incidence of divergent transitions
+
+-   All parameter $\hat{R}$ values within 0.99 \< $\hat{R}$ \< 1.01 (convergence implied at $\hat{R}$ = 1)
+
+-   All Bulk and Tail Effective Sample Sizes (ESS) \> 400 (100 per chain)
+
+-   EBFMI \> 0.3 for all chains (close to 1 is ideal)
+
+To achieve the conditions listed above, I set all priors to a weakly-informative standard normal distribution ($Normal(0, 1)$), then iteratively adjusted the prior to allow greater exploration of the posterior. Sampler control options (such as adapt_delta and max_treedepth) were not adjusted from their default setting. We also avoided thinning the posterior distribution as a means of controlling autocorrelation between chains [@link2012].
+
+Each of these models will likely change in the future as more data is collected, and the models are refined to include continuous effects of spring fresh magnitude and decay over time (see section 4.3).
+
+#### 3.2.1. Lipid content
+
+The following code chunk fits the Bayesian hierarchical model for predicting changes in *Paratya* sp. lipid content, using the Stan model specified in `stancode/crustaceans_lipid_norm.stan`.
+
+The model satisfied all convergence and efficiency diagnostics, with no incidence of divergent transitions, all $\hat{R}$ values \< 1.01, all Bulk and Tail ESS \> 916, and EBFMI \> 0.95 for all chains.
+
+```{r}
+#| label: model-lipids
+#| eval: false
+#| warning: false
+#| message: false
+
+### load dataset:
+biomarkers_standata <- readRDS(file = "data/crustacea/biomarkers_standata.RData")
+proj_seed <- 12345
+
+# --- Run Stan model to get draws parameters
+# Call the rstan package
+rstan::rstan_options(auto_write = TRUE)
+options(mc.cores = parallel::detectCores())
+
+biomarkers_standata$y <- biomarkers_standata$y/100
+
+time_start <- Sys.time()
+lipids_stanfit <- stan(file = "stancode/crustaceans_lipid_norm.stan", # Stan code for occurrence model
+                data = biomarkers_standata,
+                iter = 1000,
+                chains = 4, 
+                seed = proj_seed,
+                verbose = F) 
+
+# 1379.94 seconds (Total)
+
+draws_lipids <- rstan::extract(lipids_stanfit, inc_warmup = FALSE) # Extract the draws parameters
+saveRDS(draws_lipids, "draws/draws_lipids.RData")
+  
+diag_lipids <- as.data.frame(monitor(lipids_stanfit, warmup = 0, print = FALSE))
+diag_lipids_ESS <- diag_lipids[c("mean", "sd", "2.5%", "97.5%", "n_eff", "Bulk_ESS", "Tail_ESS", "Rhat")]
+
+# --- Sampler convergence and efficiency diagnostics
+min(diag_lipids$Bulk_ESS) # 916 - good!
+min(diag_lipids$Tail_ESS) # 1163 - good!
+min(na.omit(diag_lipids$n_eff))    # 912 - good enough for the report
+max(diag_lipids$Rhat)     # 1.009861 - good!
+check_energy(lipids_stanfit) # 1.0185234 0.9802112 0.9578243 1.0241528 All above 0.3 - good!
+
+time_end <- Sys.time() - time_start
+time_end # Time difference of 7.55457 secs
+
+```
+
+#### 3.2.2. Abundance model
+
+The following code chunk fits the Bayesian hierarchical model for predicting abundances in crustaceans (benthic crustaceans, zooplankton and immature crustaceans), using the Stan model specified in `stancode/crustaceans_multitaxon_ab.stan`.
+
+The model satisfied all convergence and efficiency diagnostics, with no incidence of divergent transitions, all $\hat{R}$ values \< 1.014, all Bulk and Tail ESS \> 581, and EBFMI \> 0.9 for all chains.
+
+```{r}
+#| label: model-occurrence
+#| eval: false
+#| warning: false
+#| message: false
+
+
+### load dataset:
+occurrence_standata <- readRDS(file = "data/crustacea/occurrence_standata.RData")
+proj_seed <- 12345
+
+# --- Run Stan model to get draws parameters
+# Call the rstan package
+rstan::rstan_options(auto_write = TRUE)
+options(mc.cores = parallel::detectCores())
+
+occurrence_standata$y <- occurrence_standata$ab
+
+time_start <- Sys.time()
+multitaxon_ab_stanfit <- stan(file = "stancode/crustaceans_multitaxon_ab.stan", # Stan code for occurrence model
+                data = occurrence_standata,
+                iter = 1000,
+                chains = 4, 
+                seed = proj_seed,
+                verbose = F) 
+
+# 4.003 seconds (Total)
+
+draws_multitaxon_ab <- rstan::extract(multitaxon_ab_stanfit, inc_warmup = FALSE) # Extract the draws parameters
+saveRDS(draws_multitaxon_ab, "draws/draws_multitaxon_ab.RData")
+  
+diag_multitaxon_ab <- as.data.frame(monitor(multitaxon_ab_stanfit, warmup = 0, print = FALSE))
+diag_multitaxon_ab_ESS <- diag_multitaxon_ab[c("mean", "sd", "2.5%", "97.5%", "n_eff", "Bulk_ESS", "Tail_ESS", "Rhat")]
+
+# --- Sampler convergence and efficiency diagnostics
+min(diag_multitaxon_ab$Bulk_ESS) # 581 - good!
+min(diag_multitaxon_ab$Tail_ESS) # 874 - good!
+min(na.omit(diag_multitaxon_ab$n_eff))    # 567 - good!
+max(diag_multitaxon_ab$Rhat)     # 1.013487 - good enough for the report
+check_energy(multitaxon_ab_stanfit) # 1.1006411 1.0143536 1.0323833 0.9054118 All above 0.3 - good!
+
+time_end <- Sys.time() - time_start
+time_end # Time difference of 2.417501 mins
+
+
+
+```
+
+#### 3.2.3. Biomass model
+
+```{r}
+#| label: model-biomass
+#| eval: false
+#| warning: false
+#| message: false
+
+### load dataset:
+ab_bm_standata <- readRDS(file = "data/crustacea/ab_bm_standata.RData")
+proj_seed <- 12345
+
+# Call the rstan package
+rstan::rstan_options(auto_write = TRUE)
+options(mc.cores = parallel::detectCores())
+
+### Abundance model first
+ab_bm_standata$y <- ab_bm_standata$ab
+
+# --- Run Stan model to get draws parameters
+time_start <- Sys.time()
+
+abundance_vec_stanfit <- stan(file = "stancode/crustaceans_multitaxon_ab_vector.stan", # Stan code for occurrence model
+                data = ab_bm_standata,
+                iter = 1000,
+                chains = 4, 
+                seed = proj_seed,
+                verbose = F)
+
+# 2.451 seconds (Total)
+draws_ab_vec <- rstan::extract(abundance_vec_stanfit, inc_warmup = FALSE) # Extract the draws parameters
+saveRDS(draws_ab_vec, "draws/draws_ab_vec.RData")
+
+# Extract diagnostics
+diag_ab_vec <- as.data.frame(monitor(abundance_vec_stanfit, warmup = 0, print = FALSE))
+diag_ab_vec_ESS <- diag_ab_vec[c("mean", "sd", "2.5%", "97.5%", "n_eff", "Bulk_ESS", "Tail_ESS", "Rhat")]
+
+# --- Sampler convergence and efficiency diagnostics
+min(diag_ab_vec$Bulk_ESS) # 1030 - good!
+min(diag_ab_vec$Tail_ESS) # 1477 - good!
+min(na.omit(diag_ab_vec$n_eff))    # 1004 - good!
+max(diag_ab_vec$Rhat)     # 1.005567 - good enough for the report`
+check_energy(abundance_vec_stanfit) # 0.8341076 0.7305528 0.7627418 0.8876417 All above 0.3 - good!
+
+
+### Biomass model
+ab_bm_standata$y <- ab_bm_standata$biomass
+
+# --- Run Stan model to get draws parameters
+bm_vec_stanfit <- stan(file = "stancode/crustaceans_biomass_hurdle.stan", # Stan code for occurrence model
+                data = ab_bm_standata,
+                iter = 1000,
+                chains = 4, 
+                seed = proj_seed,
+                verbose = F)
+
+# 8.932 seconds (Total)
+draws_bm_vec <- rstan::extract(bm_vec_stanfit, inc_warmup = FALSE) # Extract the draws parameters
+saveRDS(draws_bm_vec, "draws/draws_bm_vec.RData")
+
+# Extract diagnostics
+diag_bm_vec <- as.data.frame(monitor(bm_vec_stanfit, warmup = 0, print = FALSE))
+diag_bm_vec_ESS <- diag_bm_vec[c("mean", "sd", "2.5%", "97.5%", "n_eff", "Bulk_ESS", "Tail_ESS", "Rhat")]
+
+# --- Sampler convergence and efficiency diagnostics
+min(diag_bm_vec$Bulk_ESS) # 712 - good!
+min(diag_bm_vec$Tail_ESS) # 649 - good!
+min(na.omit(diag_bm_vec$n_eff))    # 691 - good!
+max(diag_bm_vec$Rhat)     # 1.012643 - good!
+check_energy(bm_vec_stanfit) # 1.0108922 0.9539293 0.8855339 0.9765127 All above 0.3 - good!
+
+time_end <- Sys.time() - time_start
+time_end # Time difference of 2.458308 mins
+
+
+
+```
+
+#### 3.2.4. Spawning model
+
+The following code chunk fits the Bayesian hierarchical model for predicting spawning success in four crustacean species (*Cherax* sp., *Caridina mccullochi*, *Macrobrachium australiense*, and *Paratya australiensis*), using the Stan model specified in `stancode/crustaceans_multitaxon_ab.stan`.
+
+The model satisfied all convergence and efficiency diagnostics, with no incidence of divergent transitions, all $\hat{R}$ values \< 1.014, all Bulk and Tail ESS \> 597, and EBFMI \> 0.95 for all chains.
+
+```{r}
+#| label: model-spawning
+#| eval: false
+#| warning: false
+#| message: false
+
+### load dataset:
+spawning_standata <- readRDS(file = "data/crustacea/spawning_standata.RData")
+proj_seed <- 12345
+
+# --- Run Stan model to get draws parameters
+# Call the rstan package
+rstan::rstan_options(auto_write = TRUE)
+options(mc.cores = parallel::detectCores())
+
+time_start <- Sys.time()
+
+spawning_stanfit <- stan(file = "stancode/crustaceans_spawning_pa.stan", # Stan code for occurrence model
+                data = spawning_standata,
+                iter = 1000,
+                chains = 4, 
+                seed = proj_seed,
+                verbose = F)
+
+# 78.87 seconds (Total)
+draws_spawning <- rstan::extract(spawning_stanfit, inc_warmup = FALSE) # Extract the draws parameters
+saveRDS(draws_spawning, "draws/draws_spawning.RData")
+
+# Extract diagnostics
+diag_spawning <- as.data.frame(monitor(spawning_stanfit, warmup = 0, print = FALSE))
+diag_spawning_ESS <- diag_spawning[c("mean", "sd", "2.5%", "97.5%", "n_eff", "Bulk_ESS", "Tail_ESS", "Rhat")]
+
+# --- Sampler convergence and efficiency diagnostics
+min(diag_spawning$Bulk_ESS) # 670 - good!
+min(diag_spawning$Tail_ESS) # 672 - good!
+min(na.omit(diag_spawning$n_eff))    # 717 - good!
+max(diag_spawning$Rhat)     # 1.018522 - good enough for the report`
+check_energy(spawning_stanfit) # [1] 0.9472766 1.0131398 1.1266554 0.8543920 All near 1 - good!
+
+time_end <- Sys.time() - time_start
+time_end # Time difference of 17.31403 secs
+
+
+```
+
+## 4. Supplementary
+
+### 4.1. List of specified priors
+
+This section contains a detailed overview of all priors in the model in section **1.1. Model overview**. Unless stated otherwise, parameters were specified using weakly-informative priors. For most normally-distributed priors, we selected an expected mean and standard deviation that allowed Markov Chain Monte Carlo (MCMC) sampling to "explore" the posterior distribution. Unless otherwise specified, all normally-distributed priors were initialized as a standard normal prior (i.e., $Normal(0, 1)$, then adjusted to meet convergence and efficiency requirements [@standevelopmentteam2022], and posterior distributions were sufficiently explored by the MCMC sampler. Non-centered parameterisations were specified to separate the location of hierarchical parameters, which enhance exploration of the posterior distribution. This was achieved by modelling a latent parameter (usually denoted by "\~"), which was then transformed by a mix of hyperpriors (usually $\mu$ and $\sigma$) and/or adaptive priors [@standevelopmentteam2022, @mcelreath2020statistical].
+
+#### 4.1.1. Main (fixed) effects
+
+The main effects for the BACI design (before/after, $A$; control/impact, $I$) and the interaction ($A \cdot I$) were modelled as hierarchical parameters with hyperpriors.
+
+The model contains 3 main effects that model the BACI design: before/after spring fresh exposure ($A$), as $\beta_{1[j]}$, control/impact of the spring fresh flow ($I$), as $\beta_{2[j]}$, and the interaction between BA and CI terms ($A \cdot I$), as $\beta_{3[j]}$. Each were drawn from site-level non-centered hyperpriors with mean $\hat\beta$ for each of the covariates $\beta_{1j}$, $\beta_{2j}$ and $\beta_{3j}$ (henceforth refered to as set $m$), and untransformed naive site-level location $\tilde\beta_{m[j]}$. The transformed estimate for $\beta_m$ is given by the additive model of each site-level ($\tilde\beta_{m[j]}$) and global ($\hat\beta_m$) estimate:
+
+$$
+\begin{align}
+m &\in \{1_{[A]},2_{[I]},3_{[A \cdot I]}\} \\
+\beta_{m[j]} &= \hat\beta_{m} + \tilde\beta_{m[j]} \\
+\tilde\beta_{m[j]} &\sim Normal(0, 1) \\
+\hat\beta_{m} &\sim Normal(0, 1) \\
+\end{align}
+$$
+
+The global intercept ($\alpha$) was specified with a standard normal prior with no hierarchical structure:
+
+$$
+\alpha \sim Normal(0, 1)
+$$
+
+#### 4.1.2. Random effects
+
+The model contains a random effect accounting for differences between each site $j$. The effect of site ($\alpha_{site[j]}$) was modeled as a hierarchical prior with a global mean ($\hat\alpha_{site}$) governing the variance between survey-specific means ($\tilde\alpha_{site[j]}$):
+
+$$
+\begin{align}
+\alpha_{site[j]} &= \hat\alpha_{site} + \tilde\alpha_{site[j]}\\
+\tilde\alpha_{site[j]} &\sim Normal(0, 1) \\
+\hat\alpha_{site} &\sim Normal(0, 1)
+\end{align}
+$$
+
+#### 4.1.3. Uncorrelated error
+
+For the *Paratya* sp. condition model, statistical error was modeled globally within the standard deviation parameter $\sigma$, specified as a half-normal distribution without any hierarchical structure:
+
+$$
+\sigma \sim HalfNormal(0,1)
+$$
+
+In the multi-taxon abundance model, statistical error not correlated with random effects was modeled for each observation $i$, with no hierarchical structures implemented:
+
+$$
+\epsilon_{i} \sim Normal(0,1)
+$$
+
+### 4.2. Posterior predictive accuracy
+
+The lipid content model was evaluated by a posterior-predictive check of the model predictions, checked against observed lipid content. We performed a linear regression with predictions as the predictor variable and observations as the response variable [@piñeiro2008]. We inferred predictive accuracy from the coefficient of determination ($R^2$), and coefficients for intercept and slope; an intercept equal to 0 and regression slope equal to 1 implies the predicted data predicts observed data with the highest accuracy.
+
+#### 4.2.1. Lipid content model
+
+The predictive performance of the lipid content model was very poor, with a coefficient of determination of $R^2 < 0.01$. The intercept was 27.45 (± 0.56), suggesting the model is not well-calibrated. The slope was 0.014 (± 0.019), indicating that the model predictions do not vary with observed lipid content [@fig-lipid_ppc]. This is likely ddue to the high variability in lipid content both within and between sites, which is not well-explained by the BACI design alone. Future models may benefit from the inclusion of additional covariates that explain some of the variability in lipid content, such as water temperature, peak spring fresh flow, and time since spring fresh delivery.
+
+```{r}
+#| label: fig-lipid_ppc
+#| warning: false
+#| message: false
+#| fig-cap: "Posterior predictive check of the lipid content model. The plot shows the relationship between observed lipid content (%) and posterior mean predicted lipid content (%). The dashed grey line represents a 1:1 relationship, where predicted values perfectly match observed values."
+#| fig.width: 6
+#| fig.height: 6
+#| echo: false
+
+# Load draws
+draws_lipids <- readRDS("draws/draws_lipids.RData")
+biomarkers_standata <- readRDS("data/crustacea/biomarkers_standata.RData")
+biomarkers <- readRDS("data/crustacea/biomarkers.RData")
+
+biomarkers_standata$y <- biomarkers_standata$y/100
+# library(bayesplot)
+# 
+# bayesplot::ppc_dens_overlay(y = biomarkers_standata$y, yrep = draws_lipids$y_pred[1:100,])
+# 
+# ppc_stat(y = biomarkers_standata$y, yrep = draws_lipids$y_pred[1:100,], stat = "mean", group = I)
+# ppc_stat(y = biomarkers_standata$y, yrep = draws_lipids$y_pred[1:100,], stat = "sd")
+# 
+# ppc_scatter_avg(y = biomarkers_standata$y, yrep = draws_lipids$y_pred)
+
+# Plot posterior distributions of the parameters
+plot(biomarkers_standata$y, apply(draws_lipids$y_pred, 2, mean),  
+     ylab = "Posterior mean lipid content (%)", 
+     xlab = "Observed lipid content (%)",
+     main = "Posterior mean vs Observed lipid content")
+abline(0,1, col = "grey", lty = 2)
+# Report linear model intercept and slope in top corner:
+lm_fit <- lm(apply(draws_lipids$y_pred, 2, mean) ~ biomarkers_standata$y)
+# summary(lm_fit)
+title(main = paste0("Intercept = ", round(coef(lm_fit)[1],2)), line = -1, adj = 0.05, cex.main = 0.8)
+title(main = paste0("Slope = ", round(coef(lm_fit)[2],2)), line = -2, adj = 0.05, , cex.main = 0.8)
+title(main = paste0("R-sq = ", round(summary(lm_fit)$r.squared,2)), line = -3, adj = 0.05, , cex.main = 0.8)
+
+```
+
+#### 4.2.2. Abundance model
+
+The predictive performance of the multi-taxon abundance model was very high, with a coefficient of determination of $R^2 > 0.99$. The intercept of the model was 0.001 (± 1.204), indicating the model is well-calibrated. The slope was 0.999 (± \<0.001), indicating that the model predictions vary almost perfectly with observed abundance [@fig-abundance_ppc]. This suggests that the model is well-specified, and the BACI design is sufficient to explain the variability in crustacean abundances across sites and time periods.
+
+```{r}
+#| label: fig-abundance_ppc
+#| warning: false
+#| message: false
+#| fig.width: 6
+#| fig.height: 6
+#| fig-cap: "Posterior predictive check of the multi-taxon abundance model. The plot shows the relationship between observed abundance (no. animals per sample) and posterior mean predicted abundance (no. animals per sample). The dashed grey line represents a 1:1 relationship, where predicted values perfectly match observed values."
+#| echo: false
+
+# Load draws
+draws_multitaxon_ab <- readRDS("draws/draws_multitaxon_ab.RData")
+occurrence_standata <- readRDS("data/crustacea/occurrence_standata.RData")
+samples <- readRDS("data/crustacea/crustacea_samples.RData")
+
+n_obs <- occurrence_standata$n_obs
+n_taxa <- occurrence_standata$n_taxa
+
+# Summarise quantiles of predicted abundance at each observation:
+abundance_quants <- matrix(NA, nrow = n_obs, ncol = 3)
+
+for (i in 1:n_obs){
+  # Sum site-level abundances together:
+  abundance_quants[i,] <- quantile(apply(draws_multitaxon_ab$y_pred[,i,], 1, sum), probs = c(0.025, 0.5, 0.975))
+}
+
+
+# Plot posterior distributions of the parameters
+plot(log(apply(occurrence_standata$ab, 1, sum)), log(abundance_quants[,2]),  
+     ylab = "Posterior mean abundance (no. animals per sample)", 
+     xlab = "Observed abundance (no. animals per sample)",
+     xaxt = "n", yaxt = "n",
+     xlim = c(0,max(log(apply(occurrence_standata$ab, 1, sum)))), 
+     ylim = c(0,max(log(apply(occurrence_standata$ab, 1, sum)))))
+
+abline(0,1, col = "grey", lty = 2)
+
+# Axes:
+axis(1, at = log(c(1,10,100,1000,10000)), labels = c(1,10,100,1000,10000))
+axis(2, at = log(c(1,10,100,1000,10000)), labels = c(1,10,100,1000,10000))
+
+# Error bars:
+arrows(log(apply(occurrence_standata$ab, 1, sum)), log(abundance_quants[,1]), 
+       log(apply(occurrence_standata$ab, 1, sum)), log(abundance_quants[,3]), 
+       length=0.05, angle=90, code=3, col = "black")
+
+# Report linear model intercept and slope in top corner:
+lm_fit <- lm(abundance_quants[,2] ~ apply(occurrence_standata$ab, 1, sum))
+
+# summary(lm_fit)
+title(main = paste0("Intercept = ", round(coef(lm_fit)[1],3)), line = -1, adj = 0.05, cex.main = 0.8)
+title(main = paste0("Slope = ", round(coef(lm_fit)[2],3)), line = -2, adj = 0.05, , cex.main = 0.8)
+title(main = paste0("R-sq = ", round(summary(lm_fit)$r.squared,3)), line = -3, adj = 0.05, , cex.main = 0.8)
+
+
+
+```
+
+#### 4.2.3. Biomass model
+
+The predictive performance of the biomass model was moderately high, with a coefficient of determination of $R^2 = 0.687$. The intercept of the model was 0.03 (± 0.005), indicating the model is very well-calibrated. The slope is 0.60 (± 0.04), indicating that the model predictions are likely to be overestimating biomass [@fig-biomass_ppc]. This suggests that the model may not be able to fully capture the variability in crustacean biomass across sites and time periods, and that additional covariates may be needed to improve the model fit (especially when biomass is high).
+
+```{r}
+#| label: fig-biomass_ppc
+#| warning: false
+#| message: false
+#| fig-cap: "Posterior predictive check of the biomass model. The plot shows the relationship between observed biomass (mg per sample) and posterior mean predicted biomass (mg per sample). The dashed grey line represents a 1:1 relationship, where predicted values perfectly match observed values."
+#| fig.width: 6
+#| fig.height: 6
+#| echo: false
+
+# Load draws
+draws_bm_vec <- readRDS("draws/draws_bm_vec.RData")
+draws_ab_vec <- readRDS("draws/draws_ab_vec.RData")
+ab_bm_standata <- readRDS("data/crustacea/ab_bm_standata.RData")
+
+# Summarise quantiles of predicted abundance at each observation:
+biomass_quants <- matrix(NA, nrow = ab_bm_standata$n_obs, ncol = 3)
+ab_quants <- matrix(NA, nrow = ab_bm_standata$n_obs, ncol = 3)
+
+# Correct y_pred for comparison to the observed biomass data:
+for (i in 1:ab_bm_standata$n_obs){
+  # Sum site-level abundances together:
+  biomass_quants[i,] <- quantile(draws_bm_vec$expected_biomass[,i], probs = c(0.025, 0.5, 0.975))
+  ab_quants[i,] <- quantile(draws_ab_vec$y_pred[,i], probs = c(0.025, 0.5, 0.975))
+}
+
+# Plot posterior distributions of the parameters
+plot(ab_bm_standata$biomass, biomass_quants[,2],  
+     ylab = "Posterior mean biomass (mg per sample)", 
+     xlab = "Observed biomass (mg per sample)",
+     xlim = c(0,ceiling(max(ab_bm_standata$biomass))),
+     ylim = c(0,ceiling(max(biomass_quants))))
+abline(0,1, col = "grey", lty = 2)
+# Add axis:
+#axis(1, at = log(c(1,10,100,1000)), labels = c(1,10,100,1000))
+#axis(2, at = log(c(1,10,100,1000)), labels = c(1,10,100,1000))
+# Error bars:
+arrows(ab_bm_standata$biomass, biomass_quants[,1], 
+       ab_bm_standata$biomass, biomass_quants[,3], 
+       length=0.05, angle=90, code=3, col = "black")
+# Report linear model intercept and slope in top corner:
+lm_fit <- lm(biomass_quants[,2] ~ ab_bm_standata$biomass)
+# summary(lm_fit)
+title(main = paste0("Intercept = ", round(coef(lm_fit)[1],2)), line = -1, adj = 0.05, cex.main = 0.8)
+title(main = paste0("Slope = ", round(coef(lm_fit)[2],3)), line = -2, adj = 0.05, , cex.main = 0.8)
+title(main = paste0("R-sq = ", round(summary(lm_fit)$r.squared,3)), line = -3, adj = 0.05, , cex.main = 0.8)
+
+# Restrict to observations with only biomass > 0:
+# Summarise quantiles of predicted abundance at each observation:
+y_occ <- ab_bm_standata$biomass[ab_bm_standata$biomass > 0]
+biomass_quants_occ <- matrix(NA, nrow = length(y_occ), ncol = 3)
+
+# Correct y_pred for comparison to the observed biomass data:
+for (i in 1:length(y_occ)){
+  # Sum site-level abundances together:
+  biomass_quants_occ[i,] <- quantile(draws_bm_vec$expected_biomass[,i][ab_bm_standata$y > 0], probs = c(0.025, 0.5, 0.975))
+}
+
+# Plot posterior distributions of the parameters
+plot(y_occ, biomass_quants_occ[,2],  
+     ylab = "Posterior mean biomass (mg per sample)", 
+     xlab = "Observed biomass (mg per sample)",
+     xlim = c(0,ceiling(max(y_occ))),
+     ylim = c(0,ceiling(max(biomass_quants_occ))))
+abline(0,1, col = "grey", lty = 2)
+# Add axis:
+#axis(1, at = log(c(1,10,100,1000)), labels = c(1,10,100,1000))
+#axis(2, at = log(c(1,10,100,1000)), labels = c(1,10,100,1000))
+# Error bars:
+arrows(y_occ, biomass_quants_occ[,1], 
+       y_occ, biomass_quants_occ[,3], 
+       length=0.05, angle=90, code=3, col = "black")
+# Report linear model intercept and slope in top corner:
+lm_fit <- lm(biomass_quants_occ[,2] ~ y_occ)
+# summary(lm_fit)
+title(main = paste0("Intercept = ", round(coef(lm_fit)[1],2)), line = -1, adj = 0.05, cex.main = 0.8)
+title(main = paste0("Slope = ", round(coef(lm_fit)[2],3)), line = -2, adj = 0.05, , cex.main = 0.8)
+title(main = paste0("R-sq = ", round(summary(lm_fit)$r.squared,3)), line = -3, adj = 0.05, , cex.main = 0.8)
+
+
+
+# Plot posterior distributions of the parameters
+plot(ab_bm_standata$ab, ab_quants[,2],  
+     ylab = "Posterior mean abundance (animals per sample)", 
+     xlab = "Observed abundance (animals per sample)",
+     xlim = c(0,ceiling(max(ab_bm_standata$ab))),
+     ylim = c(0,ceiling(max(ab_quants))))
+abline(0,1, col = "grey", lty = 2)
+# Add axis:
+#axis(1, at = log(c(1,10,100,1000)), labels = c(1,10,100,1000))
+#axis(2, at = log(c(1,10,100,1000)), labels = c(1,10,100,1000))
+# Error bars:
+arrows(ab_bm_standata$ab, ab_quants[,1], 
+       ab_bm_standata$ab, ab_quants[,3], 
+       length=0.05, angle=90, code=3, col = "black")
+# Report linear model intercept and slope in top corner:
+lm_fit <- lm(ab_quants[,2] ~ ab_bm_standata$ab)
+# summary(lm_fit)
+title(main = paste0("Intercept = ", round(coef(lm_fit)[1],2)), line = -1, adj = 0.05, cex.main = 0.8)
+title(main = paste0("Slope = ", round(coef(lm_fit)[2],3)), line = -2, adj = 0.05, , cex.main = 0.8)
+title(main = paste0("R-sq = ", round(summary(lm_fit)$r.squared,3)), line = -3, adj = 0.05, , cex.main = 0.8)
+
+
+
+```
+
+#### 4.2.4. Spawning model
+
+[***\*This model has been excluded from the analysis for now.***]{.underline}
+
+The predictive performance of the spawning model was very high, with a coefficient of determination of $R^2 > 0.99$. The intercept of the model was 0.06 (± 0.26), indicating the model is well-calibrated. The slope was 0.987 (± 0.004), indicating that the model predictions vary very closely with observed spawning success [@fig-spawning_ppc].
+
+```{r}
+#| label: fig-spawning_ppc
+#| warning: false
+#| message: false
+#| fig-cap: "Posterior predictive check of the spawning model. The plot shows the relationship between observed spawning (no. animals per sample) and posterior mean predicted spawning (no. animals per sample). The dashed grey line represents a 1:1 relationship, where predicted values perfectly match observed values."
+#| fig.width: 6
+#| fig.height: 6
+#| echo: false
+
+# Load draws
+draws_spawning <- readRDS("draws/draws_spawning.RData")
+spawning_standata <- readRDS("data/crustacea/spawning_standata.RData")
+n_obs <- spawning_standata$n_obs
+n_taxa <- spawning_standata$n_taxa
+taxon_no <- spawning_standata$taxon_no
+site_no <- spawning_standata$site_no
+
+# For each draw, sum occurrences by taxon to get expected egg counts:
+p_pred <- as.matrix(draws_spawning$p_occ)
+y <- spawning_standata$y
+
+dim(p_pred) # 2000 draws, 2430 observations
+spawning_taxon_names <- taxon_table$taxon_names[taxon_no]
+
+p_pred_agg <- apply(p_pred, 1, function(x) tapply(x, INDEX = taxon_no, FUN = sum))
+
+
+
+```
+
+### 4.3. Bayesian simulation power analysis
+
+After two years of data collection, we have a limited number of observations to estimate the effect of spring fresh events on crustacean assemblages. To assess the power of our models to detect an effect of spring fresh events, we conducted a Bayesian simulation power analysis. This analysis involved simulating data under different effect sizes and assessing the ability of our models to detect these effects.
+
+```{r}
+
+
+
+
+```
+
+### 4.4. Suggestions for future models
+
+#### 4.4.1. BACI design
+
+The models used in these analyses incorporate the BACI design with a categorical effect of spring fresh, which is a binary variable indicating whether the data was collected before or after the spring fresh event. This method was considered sufficient for this year's dataset, but future analyses may benefit from a more complex model structure. Such analyses should incorporate a continuous time series of data post-spring fresh that weights the importance of the spring fresh relative to the time that data was collected. This approach would also require some consideration for the optimal decay weighting function (e.g., linear, exponential, or threshold). This would allow us to better understand the temporal dynamics of the spring fresh effect on crustacean assemblages, and how this effect changes over time.
+
+Additionally, future models could also incorporate a continuous measure of spring fresh magnitude (e.g., peak flow or total discharge), which may provide a more mechanistic understanding of the relationship between spring fresh events and crustacean assemblages.
+
+#### 4.4.2. Modelling co-occurrence in a multi-taxon model
+
+The abundance model, though performing well in this analysis, could be improved in future years with the implementation of a Joint-Species Distribution Model (JSDM) structure [e.g., @ovaskainen2011, @pollock2014]. Such model structures improve the estimation of rare taxa by modelling co-occurrence with other taxa, either through a correlated slopes framework [e.g., @ovaskainen2017] or correlated residual error [e.g., @pollock2014; @wilkinson2019]. Many of the JSDM structures are computationally costly to implement [@wilkinson2019], and as such, several options should be considered as the volume of data increases with subsequent sampling. In any case, a JSDM model structure can be implemented within a Bayesian framework, and several examples of multi-taxon modelling that leverage co-occurrence to improve assemblage-level prediction and incorporate hydrological predictors already exist in the literature [e.g., @gwinn2018; @walsh2022].
+
+\nextpage
+
+## 5. References

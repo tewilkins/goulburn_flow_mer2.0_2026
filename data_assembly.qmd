@@ -1,0 +1,1498 @@
+---
+title: "Data assembly for Flow-MER 2.0 Goulburn River and Northern Victoria Territories (GRANT) monitoring data analysis, in preparation for the 2026 Annual Flow-MER report."
+author: "Thomas Wilkins, Angus Webb, Wim Bovill"
+format: html
+editor: visual
+---
+
+## 1. Introduction
+
+This document details my approach to data cleaning and wrangling for the analysis of Flow-MER 2.0 Goulburn River and Northern Victoria Territories (GRANT) monitoring data, in preparation for the Goulburn River 2026 Scientific report, overseen by Prof. Angus Webb and Dr. Wim Bovill. The datasets relate to five disciplines:
+
+1.  Fish Spawning
+
+2.  Vegetation
+
+3.  Bank Condition
+
+4.  Stream Metabolism
+
+5.  Invertebrates
+
+The analysis of these datasets are specified as hierarchical mixed-effect models, compiled within the Bayesian software Stan. Each model was fitted with the No-U-Turn Sampler (NUTS) that employs Markov-Chain Monte Carlo (MCMC) and Hamiltonian Monte Carlo (HMC) to derive estimates across a joint-probability sampling space.
+
+## 2. Data assembly by discipline
+
+As each of the disciplines use different datasets with differing levels of aggregation from previous years, I have processed each dataset separately. The dataset outputs are saved as excel spreadsheets with filtered raw data from each discipline. These will be processed into an appropriate format for Stan in each of the discipline-specific documents.
+
+The following chunk prepares the following:
+
+1.  filepaths used for each discipline, as they appear in the Unimelb OneDrive server for the Goulburn Flow MER documents.
+
+2.  E-flow data for all sites where e-flows are measured (in ML/day).
+
+3.  Water elevation with and without e-flow - used only for bank condition analysis.
+
+```{r}
+#| label: setup_filepaths
+#| include: false
+#| warning: false
+#| message: false
+#| echo: false
+
+source("code/filepaths_mer1.R")
+source("code/filepaths_mer2.R")
+source("code/functions.R")
+
+library(openxlsx2)
+
+# Load sites lookup table:
+sites_lookup <- read.csv(paste0(MER2_Y6_wd, "WMIS_sites_lookup.csv"), stringsAsFactors = FALSE)
+
+hydrology_wb <- wb_load(file = paste0(MER2_Y7_wd, "Hydrology Data_v23.xlsb"))
+sheet_names <- hydrology_wb$get_sheet_names()
+target_sheets <- c("405200 Goul @ Mur", "405232 Goul @ McCoys", "405204 Goul @ Shep", "405253 Goul @ Goul Weir", "405276 Goul @ Loch Garry")
+sheet_samplePoints <- c("Murchison", "McCoy's Bridge", "Shepparton Causeway", "Goulburn Weir", "Loch Garry")
+
+hydrology_list <- lapply(target_sheets, function(sheet_name) {
+  wb_to_df(hydrology_wb, sheet = sheet_name)
+})
+names(hydrology_list) <- sheet_samplePoints
+
+# Save derived hydro data:
+saveRDS(hydrology_list, file = "derived_datasets/hydrology_v23.rds")
+
+# --- Make subsets from environmental flow series data:
+# 
+# # --- E-flows (old from Flow-MER 1 - new hydrology data has simpler structure)
+# raw_e_flow_v21 <- readxlsb::read_xlsb(path = paste0(MER2_Y6_wd, "Hydrology Data_v21.xlsb"),
+#                                                      sheet = "Environmental Flow series")
+# 
+# 
+# 
+# e_flow_data <- na.omit(raw_e_flow_v21[,1:7])
+# names(e_flow_data) <- c("Date", "MC", "LG", "DT", "MR", "SH", "MU")
+# 
+# # Convert columns to numeric
+# for (i in 2:ncol(e_flow_data)){
+#   e_flow_data[,i] <- as.numeric(e_flow_data[,i])
+#   e_flow_data[,i][is.na(e_flow_data[,i])] <- 0
+# }
+# 
+# # write to data folder
+# saveRDS(e_flow_data, file = "data/E_flow_v21.rds")
+# 
+# # --- Elevation
+# # --- for bank condition data
+# 
+# # No E-flow series
+# elevation_noeflow_data <- na.omit(raw_e_flow_v21[,c(1, 14:17)])
+# names(elevation_noeflow_data) <- c("Date", "MC", "LG", "DT", "MR")
+# 
+# # Convert columns to numeric
+# for (i in 2:ncol(elevation_noeflow_data)){
+#   elevation_noeflow_data[,i] <- as.numeric(elevation_noeflow_data[,i])
+# }
+# 
+# # With E-flow:
+# raw_elevation_v21 <- readxlsb::read_xlsb(path = paste0(MER2_Y6_wd, "Hydrology Data_v21.xlsb"),
+#                                                      sheet = "Bank Condition")
+# 
+# elevation_data <- na.omit(raw_elevation_v21[,c(1, 2, 9:11)])
+# names(elevation_data) <- c("Date", "DT", "MC", "LG", "YB")
+# 
+# # Convert columns to numeric
+# for (i in 2:ncol(elevation_data)){
+#   elevation_data[,i] <- as.numeric(elevation_data[,i])
+# }
+# 
+# # save elevation data to csv file
+# write.csv(elevation_data, file = "data/level_data_from_gauges.csv", row.names = FALSE)
+# write.csv(elevation_noeflow_data, file = "data/level_data_from_gauges_noeff.csv", row.names = FALSE)
+
+
+
+```
+
+### 2.1. Fish spawning
+
+As each of the disciplines use different datasets with differing levels of aggregation from previous years, I have processed each dataset separately. The dataset outputs are saved as excel spreadsheets with filtered raw data from each discipline. These will be processed into an appropriate format for Stan in each of the discipline-specific documents.
+
+The historical 2003-2021 dataset for fish larvae includes data for the following:
+
+-   Count data of larvae
+
+-   Continuous effects for temperature (T), velocity (V), flow (Q), and antecedent flow from 5 weeks prior (Q5wk)
+
+-   Random effects of site, survey number and net number
+
+The following code chunk draws the most recent archived version of the larvae data (2003 - 2021) and appends datasets from Flow MER 1.0 (2022 - 2024), and the first and second year of data from Flow MER 2.0 (2025 - 2026)
+
+**2026 data requires follow up!**
+
+#### 2.1.1. Site disambiguation
+
+The 2024 report included spawning data from (in order downstream) Yambuna, McCoy's Bridge, Loch Garry and Pyke Road/ Darcy's Track. The 2025 fish larvae dataset includes only Yambuna and McCoy's Bridge.
+
+-   Yambuna and McCoy's share the same temperature and flow.
+-   Cable Hole uses Goulburn Weir gauge (405253) for flow.
+
+```{r}
+#| label: fish_spawning_assembly
+#| warning: false
+#| message: false
+#| eval: false
+
+source("code/filepaths_mer1.R")
+source("code/filepaths_mer2.R")
+
+# 1. Loch Garry -> Shepparton Gauge (ID: 405204)
+# 2. McCoy's Bridge (ID: 405232)
+# 3. Pyke Road -> Darcy's Track -> U/S Murchison station (ID: 405200)
+# 4. Yambuna -> McCoy's Bridge data (as per hydrology spreadsheet comments)
+
+# --- Check 2025 data:
+larvae_Y6_spawn <- rio::import(file = paste0(larvae_Y6_wd, "2025ARI_MER_larval_data_V2.xlsx"))
+# larvae_Y7_spawn <- rio::import(file = paste0(larvae_Y7_wd, "2026ARI_MER_larval_data_V2.csv"))
+
+# The 2025 dataset contains no observations for Golden perch (Macquaria ambigua).
+# nrow(larvae_Y6_spawn[larvae_Y6_spawn$speciesName == "Macquaria ambigua",]) # Filter for Golden perch (0 rows)
+
+# Counts can be set to 0:
+larvae_Y6_spawn$Larvae <- 0 # Set larvae count to 0
+
+# Yambuna uses the same temperature and flow as McCoy's Bridge, so we can use the same values.
+temp_table <- unique(larvae_Y6_spawn[, c("SamplePoint", "SampleDate", "Temperature")])
+larvae_Y6_spawn$Temperature[larvae_Y6_spawn$SamplePoint == "Yambuna"] <- temp_table$Temperature[match(larvae_Y6_spawn$SampleDate[larvae_Y6_spawn$SamplePoint == "Yambuna"], temp_table$SampleDate)]
+
+# Check net flow in 2025 data:
+range(larvae_Y6_spawn$VolumeFiltered, na.rm = TRUE) # 0.67 to 17381.47
+
+# Load past datasets:
+larvae_Y5_spawn <- rio::import(file = paste0(larvae_Y5_wd, "2023 larval data - Angus.xlsx"))
+larvae_Y4_spawn <- rio::import(file = paste0(larvae_Y4_wd, "2022 larval data - Angus.xlsx"))
+larvae_Y3_dataset <- rio::import_list(file = paste0(larvae_Y3_wd, "Spawning_Temp_Q_V_2003-2021.xlsx")) # contains records from 2003-2021
+
+larvae_Y3_spawn <- larvae_Y3_dataset$`Spawning_Temp_Q_V_2003-2021`
+larvae_Y3_spawn <- larvae_Y3_spawn[,1:13] # drop NA columns
+
+# formula for velocity:
+# =3*10^(-13)*Q^3 - 8*10^(-9)*Q^2 + 9*10^(-5)*Q + 0.0217
+
+# Check column names for consistency:
+names(larvae_Y3_spawn) # "Site", "Date", "Year", "Site_Code", "Vol_Net", "Net", "Temp", "Original_Larvae", "Larvae", "Q_ML_d", "Q_m3_s", "Vel", "Comments"
+names(larvae_Y4_spawn) # "Site", "Date", "Discharge through net (m3)", "Net #", "Water temperature (°C)", "number of golden perch eggs/larvae", "Comments" 
+names(larvae_Y5_spawn) # "Site", "Date", "Discharge through net (m3)", "Net #", "Water temperature (°C)", "number of golden perch eggs/larvae", "Comments"
+names(larvae_Y6_spawn) # "SamplePoint", "SampleDate", "startDateTime", "endDateTime", "evaluationCode", "tripNumber", "totalTripSamples", "sampleNo", "pooled", "speciesName", "count", "VolumeFiltered", "qualityVolumeFiltered", "SampleType", "Temperature", "comment", "Larvae"
+
+# names(larvae_Y5_spawn) %in% names(larvae_Y4_spawn) # They have the same names
+# names(larvae_Y3_spawn)[names(larvae_Y3_spawn) %in% names(larvae_Y5_spawn)] # "Site", "Date", "Comments" in common
+# names(larvae_Y3_spawn)[!names(larvae_Y3_spawn) %in% names(larvae_Y5_spawn)] # "Year", "Site_Code", "Vol_Net", "Net", "Temp", "Original_Larvae", "Larvae", "Q_ML_d", "Q_m3_s", "Vel"
+
+# Fix column names in Y6 dataset:
+names(larvae_Y6_spawn)[names(larvae_Y6_spawn) == "SamplePoint"] <- "Site"
+names(larvae_Y6_spawn)[names(larvae_Y6_spawn) == "SampleDate"] <- "Date"
+names(larvae_Y6_spawn)[names(larvae_Y6_spawn) == "VolumeFiltered"] <- "Vol_Net"
+names(larvae_Y6_spawn)[names(larvae_Y6_spawn) == "sampleNo"] <- "Net"
+names(larvae_Y6_spawn)[names(larvae_Y6_spawn) == "Temperature"] <- "Temp"
+names(larvae_Y6_spawn)[names(larvae_Y6_spawn) == "Comment"] <- "Comments"
+
+# Flow data delivered as megalitres per day (Q_ML_d)
+# Update column names to match with Y3:
+names(larvae_Y5_spawn)[names(larvae_Y5_spawn) == "Discharge through net (m3)"] <- "Vol_Net"
+names(larvae_Y5_spawn)[names(larvae_Y5_spawn) == "Water temperature (°C)"] <- "Temp"
+names(larvae_Y5_spawn)[names(larvae_Y5_spawn) == "number of golden perch eggs/larvae"] <- "Larvae"
+names(larvae_Y5_spawn)[names(larvae_Y5_spawn) == "Net #"] <- "Net"
+
+# sync names between Y4 and Y5
+names(larvae_Y4_spawn) <- names(larvae_Y5_spawn)
+names(larvae_Y3_spawn)[!names(larvae_Y3_spawn) %in% names(larvae_Y5_spawn)]
+
+# Put datasets together:
+larvae_list <- list(larvae_Y3_spawn, larvae_Y5_spawn, larvae_Y5_spawn, larvae_Y6_spawn)
+
+# Reduce dataframes in larvae list to common columns:
+for (i in 1:length(larvae_list)){
+  larvae_list[[i]] <- larvae_list[[i]][, c("Site", "Date", "Vol_Net", "Net", "Temp", "Larvae", "Comments")]
+  # Add missing columns:
+  larvae_list[[i]]$Site_Code <- NA # Add empty column for site code
+  larvae_list[[i]]$Year <- as.numeric(substr(larvae_list[[i]]$Date, 1, 4))
+  larvae_list[[i]]$Q_ML_d <- NA # Add empty column for flow
+  larvae_list[[i]]$Q_m3_s <- NA # Add empty column for flow in m3/s
+  larvae_list[[i]]$Vel <- NA # Add empty column for velocity
+}
+
+spawn_data <- do.call(rbind, larvae_list) # Combine all dataframes into one
+# spawn_data <- Reduce(function(x,y) merge(x,y, all = TRUE), larvae_list)
+
+# Check sitecodes all match
+# unique(spawn_data$Site) # Several site names need updating for consisntency with previous datasets
+spawn_data$Site[spawn_data$Site == "Loch Garry Gauge"] <- "Loch Garry"
+spawn_data$Site[spawn_data$Site %in% c("McCoys", "McCoys Bridge")] <- "McCoy's Bridge"
+spawn_data$Site[spawn_data$Site %in% c("Shepparton causeway", "Shepparton Causeway", "Darcy's Track")] <- "Shepparton Causeway" # For site effect - should be checked.
+
+# sum(spawn_data$Site == "Murchison") # 1 obs - remove
+# sum(spawn_data$Site == "Cemetary bend") # 1 obs - remove
+# sum(spawn_data$Site == "Cable Hole") # 127 obs - keep if possible
+spawn_data <- spawn_data[!spawn_data$Site %in% c("Cemetary bend", "Murchison"),] # Remove Shepparton causeway - not used in analysis
+
+# There should only be 5 now:
+# unique(spawn_data$Site) # "Cable Hole", "Pyke Road", "Loch Garry", "McCoy's Bridge", "Yambuna"
+
+# Create Site_code based on order upstream
+spawn_data$Site_Code[spawn_data$Site == "Shepparton Causeway"] <- "SC"
+spawn_data$Site_Code[spawn_data$Site == "Loch Garry"] <- "LG"
+spawn_data$Site_Code[spawn_data$Site == "McCoy's Bridge"] <- "MC"
+spawn_data$Site_Code[spawn_data$Site == "Yambuna"] <- "YB"
+spawn_data$Site_Code[spawn_data$Site == "Cable Hole"] <- "CH"
+spawn_data$site_no <- c(1:5)[match(spawn_data$Site_Code, c("CH", "SC",  "LG", "MC", "YB"))] # Order downstream from weir
+
+# Coerce all columns to appropriate types:
+spawn_data$Site <- as.character(spawn_data$Site)
+spawn_data$Date <- as.Date(spawn_data$Date, format = "%Y-%m-%d")
+spawn_data$Year <- as.numeric(spawn_data$Year)
+spawn_data$Vol_Net <- as.numeric(spawn_data$Vol_Net)
+spawn_data$Net <- as.numeric(spawn_data$Net)
+spawn_data$Temp <- as.numeric(spawn_data$Temp)
+spawn_data$Larvae <- as.numeric(spawn_data$Larvae)
+
+# Check for rows with no flow, temp, net no. or year data
+# nrow(spawn_data[which(is.na(spawn_data$Temp)),]) # 128 rows - remove all.
+# nrow(spawn_data[which(is.na(spawn_data$Net)),]) # 0 rows
+# nrow(spawn_data[which(is.na(spawn_data$Date)),]) # 0 rows
+# nrow(spawn_data[which(is.na(spawn_data$Larvae)),]) # 235 rows - impute 0
+
+# Remove NAs in temp:
+spawn_data <- spawn_data[!is.na(spawn_data$Temp),] # Remove rows with NA in Temp
+
+# Impute 0 for larvae counts:
+spawn_data$Larvae[is.na(spawn_data$Larvae)] <- 0 # Impute 0 for larvae counts
+
+# check comments
+spawn_comments <- unique(spawn_data$Comments[which(!is.na(spawn_data$Comments))])
+# Some comments not bad, others suggest bias or invalid samples
+invalid_samples <- spawn_comments[c(5, 6, 7, 8, 9, 11, 12, 16, 17, 21)]
+spawn_data <- spawn_data[!spawn_data$Comments %in% invalid_samples, ]
+
+# --- Add flow data
+# flow_v21 <- readxlsb::read_xlsb(path = paste0(MER2_Y6_wd, "Hydrology Data_v21.xlsb"), sheet = "Flow Data")
+flow_v23 <- 
+
+# Reminder of flow sites (in order downstream):
+# 1. Cable Hole -> Goulburn Weir Gauge (ID: 405253)
+# 2. Pyke Road -> Murchison (ID: 405200) +1 day
+# 3. Loch Garry -> (ID: 405204)
+# 4. McCoy's Bridge Gauge (ID: 405232)
+# 5. Yambuna Gauge (ID: 405232)
+
+# Add flow data to spawn_data:
+flow_data <- flow_v21[,c(1, 5, 9, 13, 18, 22, 23)]
+colnames(flow_data) <- c("Date", "SH", "MC", "MR", "LG", "MU", "DT")
+flow_data <- flow_data[-c(1:4),]
+
+flow_data[, 2:ncol(flow_data)] <- lapply(flow_data[, 2:ncol(flow_data)], function(x) as.numeric(as.character(x))) # Convert to numeric]
+
+spawn_data$Q_ML_d[spawn_data$Site == "Cable Hole"] <- flow_data$MR[match(spawn_data$Date[spawn_data$Site == "Cable Hole"], flow_data$Date)]
+spawn_data$Q_ML_d[spawn_data$Site == "Pyke Road"] <- flow_data$DT[match(spawn_data$Date[spawn_data$Site == "Pyke Road"], flow_data$Date)]
+spawn_data$Q_ML_d[spawn_data$Site == "Loch Garry"] <- flow_data$LG[match(spawn_data$Date[spawn_data$Site == "Loch Garry"], flow_data$Date)]
+spawn_data$Q_ML_d[spawn_data$Site == "McCoy's Bridge"] <- flow_data$MC[match(spawn_data$Date[spawn_data$Site == "McCoy's Bridge"], flow_data$Date)]
+spawn_data$Q_ML_d[spawn_data$Site == "Yambuna"] <- flow_data$MC[match(spawn_data$Date[spawn_data$Site == "Yambuna"], flow_data$Date)]
+
+# Check that flow data is numeric and convert to cubic metres per second (m3/s):
+spawn_data$Q_ML_d <- as.numeric(spawn_data$Q_ML_d)
+spawn_data$Q_m3_s <- spawn_data$Q_ML_d / 86.4 # Convert flow from ML/day to m3/s
+
+# Add velocity where possible:
+for (i in 1:nrow(spawn_data)){
+  if (spawn_data$Site[i] == "Loch Garry"){
+    spawn_data$Vel[i] <- 
+      3*10^(-13)*spawn_data$Q_ML_d[i]^3 - 8*10^(-9)*spawn_data$Q_ML_d[i]^2 + 9*10^(-5)*spawn_data$Q_ML_d[i] + 0.0217
+  }
+  if (spawn_data$Site[i] == "McCoy's Bridge"){
+    spawn_data$Vel[i] <- 
+      10^(-13)*spawn_data$Q_ML_d[i]^3 - 4*10^(-9)*spawn_data$Q_ML_d[i]^2 + 6*10^(-5)*spawn_data$Q_ML_d[i] + 0.1084
+  }
+  if (spawn_data$Site[i] == "Pyke Road"){
+    spawn_data$Vel[i] <- 0.1194*log(spawn_data$Q_ML_d[i]) - 0.5546
+  }
+  if (spawn_data$Site[i] == "Yambuna"){
+    spawn_data$Vel[i] <- 
+      10^(-13)*spawn_data$Q_ML_d[i]^3 - 4*10^(-9)*spawn_data$Q_ML_d[i]^2 + 6*10^(-5)*spawn_data$Q_ML_d[i] + 0.1084
+  }
+}
+
+# plot(spawn_data$V, spawn_data$Vel) # Almost perfect - some strange diffs in Yambuna 2010.
+
+# 5 week antecendent flow
+Q_5wk <- rep(NA, length(spawn_data$Site_Code))
+
+
+
+antecent_avg <- function(prior_value, # values from prior data
+                         prior_dates, # dates from prior data
+                         target_date, # dates in current data
+                         period = 35) { # The antecedence period
+  target_value <- sapply(target_date, function(target_date) {
+    start_date <- target_date - period
+    mean(prior_value[prior_dates >= start_date & prior_dates <= target_date], na.rm = TRUE)
+  })
+  return(target_value)
+}
+
+spawn_data$Q_5wk[spawn_data$Site == "Cable Hole"] <- antecent_avg(flow_data$MR, flow_data$Date, spawn_data$Date[spawn_data$Site == "Cable Hole"])
+spawn_data$Q_5wk[spawn_data$Site == "Pyke Road"] <- antecent_avg(flow_data$DT, flow_data$Date, spawn_data$Date[spawn_data$Site == "Pyke Road"])
+spawn_data$Q_5wk[spawn_data$Site == "Loch Garry"] <- antecent_avg(flow_data$LG, flow_data$Date, spawn_data$Date[spawn_data$Site == "Loch Garry"])
+spawn_data$Q_5wk[spawn_data$Site == "McCoy's Bridge"] <- antecent_avg(flow_data$MC, flow_data$Date, spawn_data$Date[spawn_data$Site == "McCoy's Bridge"])
+spawn_data$Q_5wk[spawn_data$Site == "Yambuna"] <- antecent_avg(flow_data$MC, flow_data$Date, spawn_data$Date)
+
+# Write data to file for temporary use
+saveRDS(spawn_data, file = "data/spawn_data.RData")
+
+```
+
+The next code chunk aggregates fish catches from the previous years data:
+
+```{r}
+#| label: fish_catches_assembly
+#| warning: false
+#| message: false
+#| eval: false
+
+source("code/filepaths_mer1.R")
+source("code/filepaths_mer2.R")
+
+catches_Y1_file <- rio::import(file = paste0(MER1_Y2_wd, "Fish Survey/Input Files/EF Goulburn Data Autumn 2021-Angus.xlsx"), sheet = "MER data 2020")
+catches_Y2_file <- rio::import(file = paste0(MER1_Y2_wd, "Fish Survey/Input Files/EF Goulburn Data Autumn 2021-Angus.xlsx"), sheet = "MER data 2021")
+catches_Y4_file <- rio::import(file = paste0(MER1_Y4_wd, "WK - Adult Fish data 2022-23/EF Goulburn Data Autumn 2023 - Angus.xlsx"))
+catches_Y6_file <- read.csv(file = paste0(larvae_Y6_wd, "2025ARI_GOUL_FISH_LENGTH_WEIGHT_V2.csv"))
+
+# Extract only the useful data:
+catches_Y1 <- data.frame(
+  Site = catches_Y1_file$`Site Location (be as specific and verbose as possible to help anyone else locate the site)`,
+  Date = as.Date(catches_Y1_file$`Date Start (DD/MM/YYYY)`, format = "%d/%m/%Y"),
+  Species = catches_Y1_file$`SPECIES                        (scientific names)       "No Fish" and "DRY" are also species  (also include crays, shrimp, crabs, aquatic vegetation, platypus, water rat, etc.)`,
+  Count = catches_Y1_file$`Total number of each species collected for each particular gear type, or "1" if length/ weight given)`,
+  Length_mm = catches_Y1_file$`length (mm) - (for each individual animal )`,
+  Weight_g = catches_Y1_file$`weight (gms) - (for each individual animal)`
+)
+
+catches_Y2 <- data.frame(
+  Site = catches_Y2_file$`Site Location (be as specific and verbose as possible to help anyone else locate the site)`,
+  Date = as.Date(catches_Y2_file$`Date Start (DD/MM/YYYY)`, format = "%d/%m/%Y"),
+  Species = catches_Y2_file$`SPECIES                        (scientific names)       "No Fish" and "DRY" are also species  (also include crays, shrimp, crabs, aquatic vegetation, platypus, water rat, etc.)`,
+  Count = catches_Y2_file$`Total number of each species collected for each particular gear type, or "1" if length/ weight given)`,
+  Length_mm = catches_Y2_file$`length (mm) - (for each individual animal )`,
+  Weight_g = catches_Y2_file$`weight (gms) - (for each individual animal)`
+
+)
+
+catches_Y4 <- data.frame(
+  Site = catches_Y4_file$`Site Location (be as specific and verbose as possible to help anyone else locate the site)`,
+  Date = as.Date(catches_Y4_file$`Date Start (DD/MM/YYYY)`, format = "%d/%m/%Y"),
+  Species = catches_Y4_file$`SPECIES                        (scientific names)       "No Fish" and "DRY" are also species  (also include crays, shrimp, crabs, aquatic vegetation, platypus, water rat, etc.)`,
+  Count = catches_Y4_file$`Total number of each species collected`,
+  Length_mm = catches_Y4_file$`length (mm) - (for each individual animal )`,
+  Weight_g = catches_Y4_file$`weight (gms) - (for each individual animal)`
+)
+
+catches_Y6 <- data.frame(
+  Site = catches_Y6_file$samplePointName,
+  Date = as.Date(catches_Y6_file$sampleDate, format = "%d/%m/%Y"),
+  Species = catches_Y6_file$speciesName,
+  Count = 1,
+  Length_mm = catches_Y6_file$totalLength,
+  Weight_g = catches_Y6_file$weight
+)
+
+# Combine all catches data into one dataframe:
+catches_all <- rbind(catches_Y1, catches_Y2, catches_Y4, catches_Y6)
+
+write.csv(catches_all, file = "data/fish_catches_all_years.csv", row.names = FALSE)
+
+# keep only the relevant species:
+
+catches_perch_cod <- catches_all[catches_all$Species %in% c("Macquaria ambigua", "Maccullochella peelii"),]
+
+write.csv(catches_perch_cod, file = "data/fish_catches_all_years_perch_and_cod.csv", row.names = FALSE)
+
+```
+
+### 2.2. Vegetation
+
+The vegetation dataset covers samples taken from 2014 to 2026, with the most recent dataset being the 2026 dataset. The vegetation data is stored in an excel workbook with multiple sheets, but the main sheet of interest is `#ALL_DATA_2014-26`. The following code chunk imports the vegetation data and filters it to only include groundlayer samples.
+
+```{r}
+#| label: vegetation_assembly
+#| warning: false
+#| message: false
+#| eval: false
+#| include: false
+
+source("code/filepaths_mer2.R")
+source("code/functions.R")
+
+# vegetation_Y6 <- rio::import_list(paste0(veg_Y6_wd, "GOULB_MASTER_Veg_ALL_2014-25_UoM_18June2025.xlsx"))
+# Superceded by Y7 dataset - thanks to Dr. Kay Morris for providing detailed curation of the vegetation data.
+vegetation_wb <- rio::import_list(paste0(veg_Y7_wd, "GOULB_VEG_ALL_2014-26_UoM_sent_11June2026.xlsx"))
+veg_all_years <- vegetation_wb$`#ALL_DATA_2014-26`
+
+# Only interested in groundlayer
+groundlayer_all_years <- veg_all_years[veg_all_years$Stratum == "Groundlayer",]
+groundlayer_all_years$Year <- as.numeric(substr(groundlayer_all_years$sampleDate, 1, 4)) # Extract year from date
+for (i in 1:nrow(groundlayer_all_years)) {
+  groundlayer_all_years$transect_no[i] <- strsplit(groundlayer_all_years$TransectID[i], "_")[[1]][length(strsplit(groundlayer_all_years$TransectID[i], "_")[[1]])] # Extract transect number from transectID
+}
+
+# Fix typo in SampeUnitID_BankZone column name:
+colnames(groundlayer_all_years)[colnames(groundlayer_all_years) == "SampeUnitID_BankZone"] <- "SampleUnitID_BankZone"
+
+# Omit NAs in Elevation and Zone columns:
+nrow(groundlayer_all_years[is.na(groundlayer_all_years$Elevation),]) # 989
+groundlayer_all_years[which(is.na(groundlayer_all_years$Elevation)),]
+# Predominantly from Darcy's Track from 2022 to 2023
+groundlayer_no_elevation <- groundlayer_all_years[is.na(groundlayer_all_years$Elevation),]
+
+groundlayer_all_years <- groundlayer_all_years[!is.na(groundlayer_all_years$Elevation),]
+
+### Data exploration ###
+# --- Delete later
+
+# 2025 and future data will only use a restricted number of transects.
+# The analysis should only use the transects that are common across all years.
+# Year 5 ended with trip 28
+groundlayer_new <- groundlayer_all_years[groundlayer_all_years$tripNumber > 28,]
+
+transect_sites <- unique(groundlayer_all_years[ ,c("samplePointName", "tripNumber", "transect_no", "Year", "TransectID")])
+
+unique(transect_sites$transect_no[transect_sites$samplePointName == "McCoys Bridge"]) #  
+# In 2025: "T1"  "T10" "T12" "T13" "T15" "T2"  "T3"  "T5"  "T6"
+# In 2026: "T1"  "T10" "T12" "T13" "T15" "T2"  "T3"  "T5"  "T6"  "T8" 
+unique(transect_sites$transect_no[transect_sites$samplePointName == "Loch Garry Gauge"]) 
+# In 2025: "T1"  "T12" "T13" "T15" "T3"  "T5"  "T8"  "T9"  "T10" 
+# In 2026: "T10" "T12" "T13" "T9"  "T1"  "T15" "T3"  "T5"  "T8" 
+
+table(groundlayer_new$transect_no[groundlayer_new$samplePointName == "McCoys Bridge"]) # 1 2 3 6 10 12 13 15
+
+# In 2025:
+# T1 T10 T12 T13 T15  T2  T3  T6 
+# 45 235  36 109  20  72  84 172 
+
+# In 2026:
+# T1 T10 T12 T13 T15  T2  T3  T6 
+# 70 526  85 207  20 152 192 362 
+
+table(groundlayer_new$transect_no[groundlayer_new$samplePointName == "Loch Garry Gauge"]) # 1 2 3 6 10 12 13 15
+
+# In 2025:
+#  T1 T10 T12 T13 T15  T3  T5  T8  T9 
+#  34  46  50   7  12  96 183  59  36
+
+# In 2026:
+# T1 T10 T12 T13 T15  T3  T5  T8  T9 
+# 34 100 102   7  12 164 333 109  36 
+
+# Matrix of observation counts by transect and year:
+transect_matrix <- as.data.frame(table(transect_sites$Year, transect_sites$TransectID))
+colnames(transect_matrix) <- c("Year", "TransectID", "Freq")
+
+# Does left or right bank matter???
+# reshape transect_matrix to show frequencies within each transect
+transect_matrix <- tidyr::pivot_wider(transect_matrix, names_from = Year, values_from = Freq, values_fill = 0)
+
+# Remove DT sites:
+transect_matrix <- transect_matrix[!grepl("DT", transect_matrix$TransectID),]
+
+# Add Left or Right to a separate column:
+transect_matrix$bank <- ifelse(grepl("Left", transect_matrix$TransectID), "Left", "Right")
+
+# Find transect IDs where more than 1 column has a 0 in it:
+transect_matrix$zero_count <- rowSums(transect_matrix[, as.character(2014:2026)] == 0) > 1 # Check if all years have 0 observations
+
+# Total trips by transect:
+transect_matrix$Total_Trips <- rowSums(transect_matrix[, as.character(2014:2026)])
+
+### Model data assembly ###
+
+# Remove Darcy's Track and transects with more than 1 year with 0 observations:
+groundlayer_data <- groundlayer_all_years[!groundlayer_all_years$samplePointName == "Darcys Track",]
+groundlayer_data <- groundlayer_data[!groundlayer_data$TransectID %in% transect_matrix$TransectID[transect_matrix$zero_count == TRUE],]
+
+# Inspect unknowns:
+groundlayer_unknowns <- groundlayer_data[groundlayer_data$SpeciesName == "Unknown",] # None of them have known lifeforms, so safe to remove.
+
+# Remove NO PLANTS and Unknown from dataframe:
+groundlayer_data <- groundlayer_data[!groundlayer_data$SpeciesName %in% c("NO PLANTS", "Unknown"),]
+
+groundlayer_data$SampleUnitID_BankZone <- paste(groundlayer_data$SampleUnitID, groundlayer_data$Zone, sep = "_") # Create unique ID for each sample unit and bank zone
+
+class(groundlayer_data$PercentCover) # is numeric
+groundlayer_ct <- ct(rows = groundlayer_data$SampleUnitID_BankZone, 
+                     cols = groundlayer_data$SpeciesName,
+                     values = groundlayer_data$PercentCover)
+
+groundlayer_env <- data.frame(
+  SampleUnitID_BankZone = groundlayer_data$SampleUnitID_BankZone,
+  sampleDate = as.Date(groundlayer_data$sampleDate, format = "%d/%m/%Y"),
+  Year = groundlayer_data$Year,
+  Site = groundlayer_data$samplePointName,
+  transect_no = groundlayer_data$transect_no,
+  tripNumber = groundlayer_data$tripNumber,
+  Zone = groundlayer_data$Zone,
+  Dist = groundlayer_data$Dist,
+  Elevation = groundlayer_data$Elevation
+)
+
+groundlayer_env <- unique(groundlayer_env)
+
+# check that groundlayer_env has the same number of rows as groundlayer_ct:
+nrow(groundlayer_env) == nrow(groundlayer_ct) # FALSE
+
+nrow(groundlayer_env[which(!groundlayer_env$SampleUnitID_BankZone %in% rownames(groundlayer_ct)),]) # 0 rows - nothing missing
+groundlayer_env <- groundlayer_env[match(rownames(groundlayer_ct), groundlayer_env$SampleUnitID_BankZone),] # Match rows to ct object
+
+```
+
+And adding inundation and e-flow data from hydrology:
+
+```{r}
+
+
+
+### Add inundation and e-flow data from hydrology ###
+
+hydrology_list <- readRDS(file = "derived_datasets/hydrology_v23.rds")
+
+# Elevation series:
+veg_elevation <- data.frame(Date = hydrology_list$`McCoy's Bridge`$Time, 
+                            "McCoys Bridge_m" = hydrology_list$`McCoy's Bridge`$`Corrected Level`,
+                            "Loch Garry Gauge_m" = hydrology_list$`Loch Garry`$`Corrected Level`,
+                            "McCoys Bridge" = hydrology_list$`McCoy's Bridge`$mAHDCorrected,
+                            "Loch Garry Gauge" = hydrology_list$`Loch Garry`$mAHDCorrected)
+
+# Rename columns and convert to appropriate types:
+names(veg_elevation) <- c("Date", "McCoys Bridge_m", "Loch Garry Gauge_m", "McCoys Bridge", "Loch Garry Gauge")
+veg_elevation$Date <- as.Date(veg_elevation$Date, format = "%d/%m/%Y") # Convert date column to Date type
+
+# Reshape to long format:
+veg_elevation_long <- tidyr::pivot_longer(veg_elevation[, c("Date", "McCoys Bridge", "Loch Garry Gauge")], 
+                                           cols = c("McCoys Bridge", "Loch Garry Gauge"), 
+                                           names_to = "Site", 
+                                           values_to = "Elevation")
+
+veg_elevation_long$Month <- format(veg_elevation_long$Date, "%m") # Add month column
+veg_elevation_long <- na.omit(veg_elevation_long) # Remove NAs (not ideal - sort out better solution in future years)
+# Check these dates - could be important...
+
+# E-flow series:
+# --- E-flows
+
+# colnames(hydrology_list$Murchison)
+
+veg_eflow <- data.frame(Date = hydrology_list$`McCoy's Bridge`$Time, 
+                            "McCoys Bridge_m" = hydrology_list$`McCoy's Bridge`$`level (m) without Eflow`,
+                            "Loch Garry Gauge_m" = hydrology_list$`Loch Garry`$`level (m) without Eflow`,
+                            "McCoys Bridge" = hydrology_list$`McCoy's Bridge`$`level (m AHD) without Eflow`,
+                            "Loch Garry Gauge" = hydrology_list$`Loch Garry`$`level (m AHD) without Eflow`)
+
+# Rename columns and convert to appropriate types:
+names(veg_eflow) <- c("Date", "McCoys Bridge_m", "Loch Garry Gauge_m", "McCoys Bridge", "Loch Garry Gauge")
+veg_eflow$Date <- as.Date(veg_eflow$Date, format = "%d/%m/%Y") # Convert date column to Date type
+
+# Quick fix to remove NAs in e-flow data - need to sort out better solution in future years:
+veg_eflow <- na.omit(veg_eflow)
+
+# Reshape to long format:
+veg_eflow_long <- tidyr::pivot_longer(veg_eflow[, c("Date", "McCoys Bridge", "Loch Garry Gauge")], 
+                                        cols = c("McCoys Bridge", "Loch Garry Gauge"), 
+                                        names_to = "Site", 
+                                        values_to = "Elevation")
+veg_eflow_long$Month <- format(veg_eflow_long$Date, "%m") # Add month column
+veg_eflow_long <- na.omit(veg_eflow_long) # Remove NAs (not ideal - sort out better solution in future years)
+class(veg_eflow_long$Elevation) <- "numeric" # Convert Elevation column to numeric
+
+# Initialise empty columns for inundation days:
+groundlayer_env$days_inund <- 0 # Add empty column for inundation
+groundlayer_env$days_inund_eflow <- 0 # Add empty column for inundation
+groundlayer_env$days_inund_IVT <- 0 # Add empty column for inundation during IVT
+groundlayer_env$days_inund_eflow_IVT <- 0 # Add empty column for inundation during IVT with e-flow
+groundlayer_env$days_inund_winter <- 0 # Add empty column for inundation during winter
+groundlayer_env$days_inund_eflow_winter <- 0 # Add empty column for inundation during winter with e-flow
+groundlayer_env$days_inund_autumn <- 0 # Add empty column for inundation during winter
+groundlayer_env$days_inund_eflow_autumn <- 0 # Add empty column for inundation during winter with e-flow
+
+groundlayer_env$Month <- format(groundlayer_env$sampleDate, "%m") # Add month column to groundlayer_env
+
+# Calculate inundation days:
+for (i in 1:nrow(groundlayer_env)){
+  inund_i <- which(veg_elevation_long$Date >= groundlayer_env$sampleDate[i] - 365 & # Get days in the year preceding
+                    veg_elevation_long$Date < groundlayer_env$sampleDate[i] &      # Get days up to the observed date
+                    veg_elevation_long$Site == groundlayer_env$Site[i])            # Check that the site matches the SWL gauge
+  
+  inund_eflow_i <- which(veg_eflow_long$Date >= groundlayer_env$sampleDate[i] - 365 & # Get days in the year preceding
+                    veg_eflow_long$Date < groundlayer_env$sampleDate[i] &          # Get days up to the observed date
+                    veg_eflow_long$Site == groundlayer_env$Site[i])                # Check that the site matches the SWL gauge 
+  
+  # For IVT period (summer months only, i.e. December to February):
+  inund_IVT_i <- which(veg_elevation_long$Date >= groundlayer_env$sampleDate[i] - 365 & # Get days in the year preceding
+                    veg_elevation_long$Date < groundlayer_env$sampleDate[i] &      # Get days up to the observed date
+                    veg_elevation_long$Month %in% c("12", "01", "02") &             # Get days in December, January and February
+                    veg_elevation_long$Site == groundlayer_env$Site[i])            # Check that the site matches the SWL gauge
+  
+  inund_eflow_IVT_i <- which(veg_eflow_long$Date >= groundlayer_env$sampleDate[i] - 365 & # Get days in the year preceding
+                    veg_eflow_long$Date < groundlayer_env$sampleDate[i] &          # Get days up to the observed date
+                    veg_eflow_long$Month %in% c("12", "01", "02") &                # Get days in December, January and February
+                    veg_eflow_long$Site == groundlayer_env$Site[i])                # Check that the site matches the SWL gauge
+  
+  # For winter period (winter months only, i.e., June to August):
+  inund_winter_i <- which(veg_elevation_long$Date >= groundlayer_env$sampleDate[i] - 365 & # Get days in the year preceding
+                    veg_elevation_long$Date < groundlayer_env$sampleDate[i] &      # Get days up to the observed date
+                    veg_elevation_long$Month %in% c("06", "07", "08") &             # Get days in June, July and August
+                    veg_elevation_long$Site == groundlayer_env$Site[i])            # Check that the site matches the SWL gauge
+  
+  inund_eflow_winter_i <- which(veg_eflow_long$Date >= groundlayer_env$sampleDate[i] - 365 & # Get days in the year preceding
+                    veg_eflow_long$Date < groundlayer_env$sampleDate[i] &          # Get days up to the observed date
+                    veg_eflow_long$Month %in% c("06", "07", "08") &                # Get days in June, July and August
+                    veg_eflow_long$Site == groundlayer_env$Site[i])                # Check that the site matches the SWL gauge
+  
+  # For autumn period (autumn months only, i.e., March to May):
+  inund_autumn_i <- which(veg_elevation_long$Date >= groundlayer_env$sampleDate[i] - 365 & # Get days in the year preceding
+                    veg_elevation_long$Date < groundlayer_env$sampleDate[i] &      # Get days up to the observed date
+                    veg_elevation_long$Month %in% c("03", "04", "05") &             # Get days in June, July and August
+                    veg_elevation_long$Site == groundlayer_env$Site[i])            # Check that the site matches the SWL gauge
+  
+  inund_eflow_autumn_i <- which(veg_eflow_long$Date >= groundlayer_env$sampleDate[i] - 365 & # Get days in the year preceding
+                    veg_eflow_long$Date < groundlayer_env$sampleDate[i] &          # Get days up to the observed date
+                    veg_eflow_long$Month %in% c("03", "04", "05") &                # Get days in June, July and August
+                    veg_eflow_long$Site == groundlayer_env$Site[i])                # Check that the site matches the SWL gauge
+  
+  # 0.25 = 25cm threshold
+  groundlayer_env$days_inund[i] <- sum((veg_elevation_long$Elevation[inund_i] - 
+                                        groundlayer_env$Elevation[i]) > 0.25)
+  
+  groundlayer_env$days_inund_eflow[i] <- sum((veg_eflow_long$Elevation[inund_eflow_i] -
+                                        groundlayer_env$Elevation[i]) > 0.25)
+  
+  # IVT inundation
+  groundlayer_env$days_inund_IVT[i] <- sum((veg_elevation_long$Elevation[inund_IVT_i] - 
+                                        as.numeric(groundlayer_env$Elevation[i])) > 0.25)
+  
+  groundlayer_env$days_inund_eflow_IVT[i] <- sum((veg_eflow_long$Elevation[inund_eflow_IVT_i] -
+                                        as.numeric(groundlayer_env$Elevation[i])) > 0.25)
+  
+  # Winter inundation
+  groundlayer_env$days_inund_winter[i] <- sum((veg_elevation_long$Elevation[inund_winter_i] - 
+                                        groundlayer_env$Elevation[i]) > 0.25)
+  
+  groundlayer_env$days_inund_eflow_winter[i] <- sum((veg_eflow_long$Elevation[inund_eflow_winter_i] -
+                                        as.numeric(groundlayer_env$Elevation[i])) > 0.25)
+  
+  # Autumn inundation
+  groundlayer_env$days_inund_autumn[i] <- sum((veg_elevation_long$Elevation[inund_autumn_i] - 
+                                        as.numeric(groundlayer_env$Elevation[i])) > 0.25)
+  
+  groundlayer_env$days_inund_eflow_autumn[i] <- sum((veg_eflow_long$Elevation[inund_eflow_autumn_i] -
+                                        as.numeric(groundlayer_env$Elevation[i])) > 0.25)
+}
+
+# Make a lookup table for species and their lifeforms:
+veg_lookup <- unique(groundlayer_all_years[, c("SpeciesName", "LifeForm", "ORIGIN", "InundType")])
+veg_biota <- as.data.frame(groundlayer_ct)
+
+# Write as Rdata files for quick loading:
+saveRDS(veg_biota, file = "data/vegetation/groundlayer_biota.RData")
+saveRDS(groundlayer_env, file = "data/vegetation/groundlayer_samples.RData")
+saveRDS(veg_lookup, file = "data/vegetation/lifeform_lookup.RData")
+
+# Write both files to an excel file for future use:
+WriteXLS::WriteXLS(list("biota" = as.data.frame(groundlayer_ct), 
+                     "groundlayer_env" = groundlayer_env,
+                     "lifeform_lookup" = veg_lookup), 
+               "derived_datasets/ARI_groundlayer_data_2014-2026.xlsx")
+
+
+
+```
+
+### 2.3. Bank Condition
+
+The 2025 bank condition dataset contains data from 2024 to 2025,
+
+Year 6 survey codes:
+
+Sep2024 to Nov2024: V16_V17 Nov2024 to Mar2025: V17_V18 Dec2024 to Jan2025: V18_V19 Mar2025 to Apr2025: V19_V20
+
+```{r}
+#| label: bank_condition_data
+#| include: false
+#| warning: false
+
+source("code/filepaths_mer1.R")
+source("code/filepaths_mer2.R")
+
+library(readxl)
+library(dplyr)
+library(tidyr)
+library(rio)
+
+
+# Create a lookup table for site information:
+bc_site_lookup <- data.frame(Site = c("Pyke Road", "Loch Garry", "McCoys Bridge", "Yambuna"),
+                          Site_init = c("DT", "LG", "MC", "YB"),
+                          Site_Code = 1:4,
+                          station = c(405204, 405276, 405232, 405232),
+                          zero_gauge = c(100.127, 96.811, 91.443, 91.443))
+
+# Period by survey (draft for now - should be made into a reference table for future use):
+period_df <- data.frame(survey_ID = c("V6_V7", "V7_V8", 
+                                      "V8_V9", "V9_V10", 
+                                      "V10_V11", "V12_V13", 
+                                      "V13_V14", "V14_V15", 
+                                      "V15_V16"),
+                        start_date = as.Date(c("2021-09-28", "2021-11-04", 
+                                       "2022-03-02", "2022-04-13",
+                                       "2023-03-07", "2023-09-01",
+                                       "2023-11-01", "2023-12-01",
+                                       "2023-03-01")),
+                        end_date = as.Date(c("2021-11-04", "2022-03-02",
+                                     "2022-04-13", "2023-03-07",
+                                     "2023-04-11", "2023-10-31",
+                                     "2023-11-30", "2023-02-28",
+                                     "2023-04-30")))
+
+
+
+# Large number of datasets. Check directory:
+csv_files <- list()
+
+# All files should be in .csv format, so we can use list.files to find them.
+csv_files_y6 <- list.files(path = bank_Y6_wd, pattern = "\\.csv$", recursive = TRUE, full.names = TRUE) # 24
+csv_files_y5 <- list.files(path = bank_Y5_wd, pattern = "\\.csv$", recursive = TRUE, full.names = TRUE) # 37
+csv_files_y4 <- list.files(path = bank_Y4_wd, pattern = "\\.csv$", recursive = TRUE, full.names = TRUE) # 17
+csv_files_y3 <- list.files(path = bank_Y3_wd, pattern = "\\.csv$", recursive = TRUE, full.names = TRUE) # 28
+
+##############################
+### Handling Y6 data first ###
+##############################
+
+# retrieve regex information from Y6 filenames:
+# First, find filenames in csv_files_y6 with both Sep2024 and Nov2024 somewhere in the filename:
+V16_V17_files <- grep("Sep2024.*Nov2024", csv_files_y6, value = TRUE)
+V17_V18_files <- grep("Nov2024.*Mar2025", csv_files_y6, value = TRUE)
+V18_V19_files <- grep("Dec2024.*Jan2025", csv_files_y6, value = TRUE)
+V19_V20_files <- grep("Mar2025.*Apr2025", csv_files_y6, value = TRUE)
+
+# Import each survey period's data
+V16_V17_csv_list <- lapply(V16_V17_files, read.csv)
+V17_V18_csv_list <- lapply(V17_V18_files, read.csv)
+V18_V19_csv_list <- lapply(V18_V19_files, read.csv)
+V19_V20_csv_list <- lapply(V19_V20_files, read.csv)
+
+# Add a column to each dataframe indicating the survey period
+for (i in 1:length(V16_V17_csv_list)) {V16_V17_csv_list[[i]]$survey_ID <- "V16_V17"}
+for (i in 1:length(V17_V18_csv_list)) {V17_V18_csv_list[[i]]$survey_ID <- "V17_V18"}
+for (i in 1:length(V18_V19_csv_list)) {V18_V19_csv_list[[i]]$survey_ID <- "V18_V19"}
+for (i in 1:length(V19_V20_csv_list)) {V19_V20_csv_list[[i]]$survey_ID <- "V19_V20"}
+
+# Combine all lists into one list
+y6_bank_condition_list <- c(V16_V17_csv_list, V17_V18_csv_list, V18_V19_csv_list, V19_V20_csv_list)
+y6_filenames <- c(V16_V17_files, V17_V18_files, V18_V19_files, V19_V20_files)
+
+# Add site and date information to each dataframe
+for (i in 1:length(y6_bank_condition_list)) {
+  y6_bank_condition_list[[i]]$site <- unique(strsplit(basename(y6_bank_condition_list[[i]]$SamplePointName), "_"))[[1]][1] # First part of filename before underscore
+  y6_bank_condition_list[[i]]$site_ID <- c("DT", "LG", "MC", "YB")[match(y6_bank_condition_list[[i]]$site, c("DarcysTrack", "LochGarry", "McCoysBridge", "Yambuna"))] # Map site names to IDs
+  # y6_bank_condition_list[[i]]$Bank <- unique(strsplit(basename(y6_bank_condition_list[[i]]$SamplePointName), "_"))[2] # Third character of filename
+  y6_bank_condition_list[[i]]$start_date <- as.Date(y6_bank_condition_list[[i]]$startDate, format = "%d/%m/%Y")
+  y6_bank_condition_list[[i]]$end_date <- as.Date(y6_bank_condition_list[[i]]$endDate, format = "%d/%m/%Y")
+  y6_bank_condition_list[[i]]$station <- bc_site_lookup$station[match(y6_bank_condition_list[[i]]$site_ID, bc_site_lookup$Site_init)]
+  y6_bank_condition_list[[i]] <- y6_bank_condition_list[[i]][,c("X", "Y", "Z_drone", "Z_AHD", "M3C2.distance", "distance.uncertainty", "site_ID", "survey_ID", "station",  "start_date", "end_date")]
+}
+
+############################
+### Revise previous data ###
+############################
+
+# Large number of datasets. Check directory:
+prev_csv_filenames <- list()
+prev_csv_filenames <- c(csv_files_y5, csv_files_y4, csv_files_y3)
+
+# Identify files by site:
+site_ID <- regmatches(prev_csv_filenames, regexpr("(DT|LG|MC)", prev_csv_filenames))
+
+# Identify files by survey:
+survey_ID <- regmatches(prev_csv_filenames, regexpr("V[0-9]+_V[0-9]+", prev_csv_filenames))
+#survey_no <- as.numeric(gsub("V([0-9]+)_V[0-9]+", "\\1", survey_ID))
+
+# Import each CSV file into a list
+prev_csv_data <- lapply(prev_csv_filenames, read.csv)
+
+# Trim empty and unwanted columns:
+# Check that all datasets contain columns of interest:
+# colname_list <- list()
+# for (i in 1:length(csv_data)){
+#   colname_list[[i]] <- colnames(csv_data[[i]])
+#   if (c("X", "Y", "Z_drone", "Z_AHD", "distance.uncertainty", "M3C2.distance") != colname_list[[i]]){
+#     print(paste("columns are missing in ", basename(csv_files[i])))
+#   }
+# }
+
+
+
+# --- Inundation period calculations
+
+### Inundation period calculation
+gauge_levels <- read.csv(file = "data/level_data_from_gauges.csv", header = T, sep = ",")
+gauge_levels_noeff <- read.csv(file = "data/level_data_from_gauges_noeff.csv", header = T, sep = ",")
+
+# Transpose to long-format
+gauge_levels <- pivot_longer(gauge_levels, !Date, names_to = "site", values_to = "water_depth")
+gauge_levels <- na.omit(gauge_levels)
+gauge_levels$water_depth <- as.numeric(gauge_levels$water_depth)
+gauge_levels_noeff <- pivot_longer(gauge_levels_noeff, !Date, names_to = "site", values_to = "water_depth")
+gauge_levels_noeff <- na.omit(gauge_levels_noeff)
+gauge_levels_noeff$water_depth <- as.numeric(gauge_levels_noeff$water_depth)
+
+# Convert dates to date-time format: 
+gauge_levels$date <- as.Date(gauge_levels$Date, format = "%Y-%m-%d")
+gauge_levels_noeff$date <- as.Date(gauge_levels_noeff$Date,  format = "%Y-%m-%d")
+
+# Some checks that the date-time domain for each dataset is congruent:
+# which(gauge_levels_noeff$date %in% gauge_levels$date)
+# which(gauge_levels_noeff$date < min(period_df$start_date)) # anything > 0 is good
+# which(gauge_levels_noeff$date > max(period_df$end_date)) # anything > 0 is good
+
+# Calculate elevation for each dataset:
+gauge_levels$elevation <- gauge_levels$water_depth + bc_site_lookup$zero_gauge[match(gauge_levels$site, bc_site_lookup$Site_init)]
+gauge_levels_noeff$elevation <- gauge_levels_noeff$water_depth + bc_site_lookup$zero_gauge[match(gauge_levels_noeff$site, bc_site_lookup$Site_init)]
+
+# Omit observations for sites outside of DT, MC and LG:
+gauge_levels <- na.omit(gauge_levels)
+gauge_levels_noeff <- na.omit(gauge_levels_noeff)
+
+gc()
+
+#####################################################################
+### Add flow data, inundation period and notching to each dataset ###
+#####################################################################
+
+
+time_start <- Sys.time()
+for (i in 1:length(prev_csv_data)){
+  # Subset by columns with raw data: 
+  prev_csv_data[[i]] <- prev_csv_data[[i]][,c("X", "Y", "Z_drone", "Z_AHD", "M3C2.distance", "distance.uncertainty")]
+  
+  # Get site initials from filename:
+  prev_csv_data[[i]]$site_ID <- regmatches(prev_csv_filenames, regexpr("(DT|LG|MC)", prev_csv_filenames))[i]
+  
+  # Get survey ID from filename:
+  prev_csv_data[[i]]$survey_ID <- regmatches(prev_csv_filenames, regexpr("V[0-9]+_V[0-9]+", prev_csv_filenames))[i]
+  
+  # Get start and end dates for the drone deployment period:
+  prev_csv_data[[i]]$start_date <- as.Date(period_df$start_date[match(prev_csv_data[[i]]$survey_ID, period_df$survey_ID)])
+  prev_csv_data[[i]]$end_date <- as.Date(period_df$end_date[match(prev_csv_data[[i]]$survey_ID, period_df$survey_ID)])
+  
+  # Add station number:
+  prev_csv_data[[i]]$station <- bc_site_lookup$station[match(prev_csv_data[[i]]$site_ID, bc_site_lookup$Site_init)]
+}
+time_end <- Sys.time() - time_start
+time_diff <- as.numeric(time_end, units = "mins") # about 30 sec
+
+# --- Loop through all the datasets and add flow, inundation period and notching data:
+
+csv_data <- c(y6_bank_condition_list, prev_csv_data) # Combine all datasets into one list
+
+for (i in 1:length(csv_data)){
+  if (i == 1){
+    time_start <- Sys.time()
+  }
+  # Checking for character anomalies in numerical data from each dataset:
+#  csv_data[[i]]$X <- as.numeric(csv_data[[i]]$X)
+#  csv_data[[i]]$Y <- as.numeric(csv_data[[i]]$Y)
+  csv_data[[i]]$Z_drone <- as.numeric(csv_data[[i]]$Z_drone)
+  csv_data[[i]]$Z_AHD <- as.numeric(csv_data[[i]]$Z_AHD)
+  csv_data[[i]]$distance.uncertainty <- as.numeric(csv_data[[i]]$distance.uncertainty)
+  csv_data[[i]]$M3C2.distance <- as.numeric(csv_data[[i]]$M3C2.distance)
+  csv_data[[i]] <- na.omit(csv_data[[i]])
+  
+  # Checking for uncertainty (CI contains 0 == TRUE(1)):
+  csv_data[[i]]$contains_zero <- as.numeric(csv_data[[i]]$M3C2.distance - (csv_data[[i]]$distance.uncertainty*1.96) < 0 & 
+                                            csv_data[[i]]$M3C2.distance + (csv_data[[i]]$distance.uncertainty*1.96) > 0)
+  
+  # Checking for uncertainty (CI contains 0 == TRUE(1)):
+  csv_data[[i]]$contains_zero <- csv_data[[i]]$contains_zero + 
+    as.numeric(csv_data[[i]]$M3C2.distance < 0.005 &
+                 csv_data[[i]]$M3C2.distance > -0.005)
+  
+  # Adding flow data:
+  csv_data[[i]]$Q_ML_day <- NA
+  
+  # Flow for Darcy's Track:
+  if (csv_data[[i]]$site_ID[i] == "DT"){
+    csv_data[[i]]$Q_ML_day <- 483.578 * (csv_data[[i]]$Z_AHD^2) - 98678.358 * csv_data[[i]]$Z_AHD + 5034151.083
+  }
+  
+  # Flow for Loch Garry:
+  if (csv_data[[i]]$site_ID[i] == "LG"){
+    csv_data[[i]]$Q_ML_day <- 350.776 * (csv_data[[i]]$Z_AHD^2) - 67291.854 * csv_data[[i]]$Z_AHD + 3226484.76
+  }
+  
+  # Flow for McCoy's:
+  if (csv_data[[i]]$site_ID[i] == "MC"){
+    csv_data[[i]]$Q_ML_day <- 314.769 * (csv_data[[i]]$Z_AHD^2) - 56839.728 * csv_data[[i]]$Z_AHD + 2564815.428
+  }
+  
+  # Flow for Yambuna: inherit from McCoy's
+  if (csv_data[[i]]$site_ID[i] == "YB"){
+    csv_data[[i]]$Q_ML_day <- 314.769 * (csv_data[[i]]$Z_AHD^2) - 56839.728 * csv_data[[i]]$Z_AHD + 2564815.428
+  }
+  
+  # Adding inundation period
+  
+  # This is resource intensive - run on a high RAM server if possible
+  csv_data[[i]]$days_inund <- NA
+  csv_data[[i]]$days_notch <- NA
+  
+  csv_data[[i]]$days_inund_noef <- NA
+  csv_data[[i]]$days_notch_noef <- NA
+  
+  for (t in 1:nrow(csv_data[[i]])){
+    gauge_i <- which(gauge_levels$date >= csv_data[[i]]$start_date[t] &
+                    gauge_levels$date < csv_data[[i]]$end_date[t] &
+                    gauge_levels$site == csv_data[[i]]$site_ID[t])
+        
+    # Num. days above 0cm inundation
+    csv_data[[i]]$days_inund[t] <- sum(gauge_levels$elevation[gauge_i] > 
+                                        as.numeric(csv_data[[i]]$Z_AHD[t]))
+    
+    # within 10cm inundation for notching:
+    csv_data[[i]]$days_notch[t] <- sum(gauge_levels$elevation[gauge_i] > 
+                                        as.numeric(csv_data[[i]]$Z_AHD[t]) &
+                                         (gauge_levels$elevation[gauge_i] -
+                                         as.numeric(csv_data[[i]]$Z_AHD[t])) <= 0.1 &
+                                         (gauge_levels$elevation[gauge_i] -
+                                         as.numeric(csv_data[[i]]$Z_AHD[t])) >= -0.1)
+    
+    
+    ### No e-flow columns ###
+    gauge_noef_i <- which(gauge_levels_noeff$date >= csv_data[[i]]$start_date[t] &
+                    gauge_levels_noeff$date < csv_data[[i]]$end_date[t] &
+                    gauge_levels_noeff$site == csv_data[[i]]$site_ID[t])
+    
+    # No e-flow num. days inundated:
+    csv_data[[i]]$days_inund_noef[t] <- sum(gauge_levels_noeff$elevation[gauge_noef_i] > 
+                                        as.numeric(csv_data[[i]]$Z_AHD[t]))    
+  
+    # within 10cm inundation for notching:
+    csv_data[[i]]$days_notch_noef[t] <- sum(gauge_levels_noeff$elevation[gauge_noef_i] > 
+                                        as.numeric(csv_data[[i]]$Z_AHD[t]) &
+                                         (gauge_levels_noeff$elevation[gauge_noef_i] -
+                                         as.numeric(csv_data[[i]]$Z_AHD[t])) <= 0.1 &
+                                         (gauge_levels_noeff$elevation[gauge_noef_i] -
+                                         as.numeric(csv_data[[i]]$Z_AHD[t])) >= -0.1)
+  }
+  pc_complete <- 100*(i/length(csv_data))
+  print(paste(round(pc_complete, 1), "%, ", round(as.numeric(Sys.time() - time_start, units = "mins"), 1), " minutes elapsed"))
+} # 1.3 hours
+time_end <- Sys.time() - time_start
+
+saveRDS(csv_data, file = "data/bank_condition_list.rds")
+
+### Preparing final dataframe for Stan:
+csv_data_subset <- list()
+for (i in 1:length(csv_data)){
+  # Filter out zero-inclusive observations:
+  csv_data_subset[[i]] <- csv_data[[i]][csv_data[[i]]$contains_zero == 0,]
+  
+  # restrict to observations below 3000 ML/day:
+#  csv_data_subset[[i]] <- csv_data_subset[[i]][csv_data_subset[[i]]$Q_ML_day <= 3000,]
+  
+  # Randomly sample observations:
+  set.seed(56024)
+  # 100 per survey (8200 total, 2100 in DT, 2800 in LG and 3300 in MC)
+  csv_data_subset[[i]] <- csv_data_subset[[i]][sample(nrow(csv_data_subset[[i]]), 50),]
+#  if (nrow(csv_data_subset[[i]]) > 50){
+  # 50 per survey
+#    csv_data_subset[[i]] <- csv_data_subset[[i]][sample(nrow(csv_data_subset[[i]]), 50),]
+#  }
+  # 1000 per site (3000 total, variable survey number)
+  # csv_data_subset[[i]] <- csv_data_subset[[i]][sample(nrow(csv_data_subset[[i]]), 100),]
+}
+
+bank_condition_data <- do.call("rbind", csv_data_subset)
+
+saveRDS(bank_condition_data, file = "data/bank_condition_data.rds")
+
+
+```
+
+### 2.4. Metabolism
+
+```{r}
+#| label: metabolism_data
+#| include: false
+#| warning: false
+
+# This code compiles the metabolism data for Flow-MER 2.0 Goulburn River and Northern Victoria Territories (GRANT) monitoring data analysis.
+# It is sourced from the file "code/compile_metabolism_mer1.R".
+# There may be some warnings about NAs in the dataset or "New names:" - these can be ignored.
+# The code returns a dataframe named "metabolism_mer1" that contains all the MER1 metbaolism data used for Stan analysis.
+source("code/compile_metabolism_mer1.R")
+source("code/filepaths_mer1.R")
+source("code/filepaths_mer2.R")
+
+# The following code compiles MER2 data from 2024-2025.
+# Again, ignore the warnings about NAs in the dataset or "New names:".
+mbol_sheets_Y6 <- rio::import_list(paste0(mbol_Y6_wd, "BASE_results all sites Year 1 for UoM.xlsx"))
+
+for (i in 1:length(mbol_sheets_Y6)){
+  mbol_sheets_Y6[[i]] <- mbol_sheets_Y6[[i]][c(
+    "Date", "GPP.mean", "GPP.sd", "ER.mean", "ER.sd", "K.mean", "K.sd", "totDailyLight", "aveDailyTemp", "DIC", "R2", "Acceptable Fit")]
+  mbol_sheets_Y6[[i]]$Site <- c("Broken Creek", "Broken River", "Broken Creek", "Broken River", "McCoy's Bridge", "Murchison")[i]
+  mbol_sheets_Y6[[i]]$SiteCode <- c("BC", "BR", "BC", "BR", "MC", "MU")[i]
+}
+
+metabolism_Y6 <- do.call("rbind", mbol_sheets_Y6)
+rownames(metabolism_Y6) <- NULL
+
+# Data cleaning
+# Remove rows with no `Acceptable Fit` value
+unique(metabolism_Y6$`Acceptable Fit`) # Should be only yes or no
+sum(metabolism_Y6$`Acceptable Fit` == "Yes") # 1276
+sum(metabolism_Y6$`Acceptable Fit` == "No") # 792
+metabolism_Y6 <- metabolism_Y6[metabolism_Y6$`Acceptable Fit` == "Yes", ]
+
+# Check data classes
+# str(metabolism_Y6)
+# R2 is a character for some reason, so we need to convert it to numeric
+metabolism_Y6$R2 <- as.numeric(metabolism_Y6$R2)
+
+# Everything else looks good.
+# Transform Light:
+metabolism_Y6$Light <- metabolism_Y6$totDailyLight # Convert to mol m-2 d-1
+metabolism_Y6$Light_W <- metabolism_Y6$totDailyLight * 9e-05 # Convert to mol m-2 d-1
+metabolism_Y6$Temp <- metabolism_Y6$aveDailyTemp # Rename - already in degrees Celsius
+
+### Flow and e-flow data ###
+
+# Import flow data
+full_hydrology_data_v21 <- readxlsb::read_xlsb(path = paste0(MER2_Y6_wd, "Hydrology Data_v21.xlsb"),
+                                                     sheet = "Flow Data")
+# Selecting columns from excel file:
+flow_cols <- c(1, 5, 9, 13, 18, 22, 23, 30, 34)
+flow_names <- c("Date", "SH", "MC", "MR", "LG", "MU", "DT", "BC", "BR")
+
+hydrology_data_v21 <- full_hydrology_data_v21[,flow_cols]
+names(hydrology_data_v21) <- flow_names
+
+# cleaning:
+hydrology_data_v21 <- na.omit(hydrology_data_v21)
+hydrology_data_v21 <- hydrology_data_v21[!hydrology_data_v21$Date < as.Date("2015-07-01"),]
+
+# change character data to numeric:
+for (col in flow_names){
+  if (col != "Date"){
+    class(hydrology_data_v21[,col]) <- "numeric"
+  }
+}
+# Introduced some NAs...
+# hydrology_data_v21 <- na.omit(hydrology_data_v21)
+hydrology_data_v21 <- hydrology_data_v21[,colnames(hydrology_data_v21) %in% unique(metabolism_Y6$SiteCode) | colnames(hydrology_data_v21) == "Date"]
+
+metabolism_Y6$Date <- as.Date(metabolism_Y6$Date)
+metabolism_Y6$flow <- NA
+
+for (i in 2:ncol(hydrology_data_v21)){
+  site_iter <- which(metabolism_Y6$SiteCode %in% colnames(hydrology_data_v21)[i])
+  metabolism_Y6$flow[site_iter] <- 
+    hydrology_data_v21[,colnames(hydrology_data_v21)[i]][match(metabolism_Y6$Date[site_iter], hydrology_data_v21$Date)]
+}
+
+
+# The Y6 data is more recent, and probably more accurate, so we will use it to update the MER1 data for Broken Creek and Broken River.
+# Check with Angus
+# Remove old BC and BR data from MER1:
+metabolism_mer1_no_br_bc <- metabolism_mer1[!(metabolism_mer1$SiteCode %in% c("BC", "BR")),]
+
+# Combine MER1 and MER2 data:
+colnames(metabolism_Y6)
+colnames(metabolism_mer1_no_br_bc)
+
+metabolism_Y6 <- metabolism_Y6[, c("Date", "Site", "SiteCode", 
+                                   "GPP.mean", "GPP.sd", "ER.mean", "ER.sd", "K.mean", "K.sd", 
+                                   "Acceptable Fit", "R2",
+                                   "Light", "Light_W", "Temp", "flow")]
+metabolism_combined <- rbind(metabolism_mer1_no_br_bc, metabolism_Y6)
+
+str(metabolism_combined)
+metabolism_combined$R2 <- as.numeric(metabolism_combined$R2)
+
+## Add e-flow
+
+e_flow <- readRDS(file = "data/E_flow_v21.rds")
+e_flow_rw <- read.csv(file = paste0(mbol_Y6_wd, "rices_weir_eflow_2025.csv"))
+e_flow_rw$Date <- as.Date(substr(e_flow_rw$DateTime, 1, nchar(e_flow_rw$DateTime) - 5), format = "%d/%m/%Y")
+e_flow$BC <- e_flow_rw$Environmental[match(e_flow$Date, e_flow_rw$Date)]
+metabolism_combined$e_flow <- NA
+
+for (i in 2:ncol(e_flow)){
+  site_iter <- which(metabolism_combined$SiteCode %in% colnames(e_flow)[i])
+  metabolism_combined$e_flow[site_iter] <- 
+    e_flow[,colnames(e_flow)[i]][match(metabolism_combined$Date[site_iter], e_flow$Date)]
+}
+
+# Update flow values for Broken Creek (Broken River needs updating too, but will worry about this later):
+metabolism_combined$flow[metabolism_combined$SiteCode == "BC"] <- 
+  e_flow_rw$Actual.flow[match(metabolism_combined$Date[metabolism_combined$SiteCode == "BC"], e_flow_rw$Date)]
+
+saveRDS(metabolism_combined, file = "data/metabolism_combined.rds")
+write.csv(metabolism_combined, file = "data/metabolism_combined.csv", row.names = FALSE)
+
+### Supplementary data for Broken Creek and Broken River ###
+### Check data consistency between MER1 and MER2 for Broken Creek and Broken River ###
+
+# Check BR and BC data between metabolism_mer1 and metabolism_Y6:
+metabolism_mer1_br_bc <- metabolism_mer1[metabolism_mer1$SiteCode %in% c("BR", "BC"),]
+metabolism_Y6_br_bc <- metabolism_Y6[metabolism_Y6$SiteCode %in% c("BR", "BC"),]
+
+# Intersecting data:
+metabolism_mer1_y6_intersect <- merge(metabolism_mer1_br_bc, metabolism_Y6_br_bc, 
+                                        by = c("Date", "SiteCode"), 
+                                        suffixes = c("_mer1", "_Y6"))
+
+plot(metabolism_mer1_y6_intersect$GPP.mean_mer1[metabolism_mer1_y6_intersect$SiteCode == "BR"], 
+     metabolism_mer1_y6_intersect$GPP.mean_Y6[metabolism_mer1_y6_intersect$SiteCode == "BR"], 
+     xlab = "GPP MER1", ylab = "GPP MER2",
+     main = "GPP MER1 vs GPP MER2 for Broken River (Gowangardie)")
+abline(0, 1, col = "red")
+
+plot(metabolism_mer1_y6_intersect$GPP.mean_mer1[metabolism_mer1_y6_intersect$SiteCode == "BC"], 
+     metabolism_mer1_y6_intersect$GPP.mean_Y6[metabolism_mer1_y6_intersect$SiteCode == "BC"], 
+     xlab = "GPP MER1", ylab = "GPP MER2",
+     main = "GPP MER1 vs GPP MER2 for Broken Creek (Orrvale)")
+abline(0, 1, col = "red")
+
+
+```
+
+### 2.5. Invertebrates
+
+The following code chunk prepares datasets for three analysis: (1) shrimp condition (biomarkers), (2) crustacean and zooplankton occurrence from sweep samples, and (3) crustacean spawning.
+
+```{r}
+#| label: invertebrate_data
+#| include: false
+#| warning: false
+#| message: false
+
+# source("code/filepaths_mer1.R")
+source("code/filepaths_mer2.R")
+
+# Import invertebrate data from MER2
+invertebrate_sheets_Y6 <- rio::import_list(paste0(inverts_Y6_wd, "2024.25 Crustacean Data for Angus.xlsx"))
+invertebrate_sheets_Y7 <- rio::import_list(paste0(inverts_Y7_wd, "2025.26 Crustacean Data for Angus.xlsx"))
+control_sites <- c(1183, 129, 2652) # 1183 = King Parrot Creek, 129 = Kirwans Bridge, 2652 = Broken River
+
+### Shrimp condition data:
+biomarkers_Y6 <- invertebrate_sheets_Y6$`Shrimp Biomarkers`
+biomarkers_Y7 <- invertebrate_sheets_Y7$`Shrimp Biomarkers`
+
+# Add year:
+biomarkers_Y6$Year <- "2024"
+biomarkers_Y7$Year <- "2025"
+
+# Combine
+biomarkers <- rbind(biomarkers_Y6, biomarkers_Y7)
+
+# Remove broken river sites (code 2652):
+# Check that this is still necessary!
+# biomarkers <- biomarkers[!biomarkers$`Site code` == 2652, ]
+biomarkers$site_no <- as.factor(biomarkers$`Site code`)
+
+# Declare observations as before/after:
+biomarkers$after <- 0
+biomarkers$after[biomarkers$`Month collected` %in% c("November", "December", "January")] <- 1
+
+# Declare observations as control/impact:
+biomarkers$impact <- 0
+biomarkers$impact[!biomarkers$`Site code` %in% control_sites] <- 1 # 1 indicates impact
+
+### Abundance data:
+sweep_Y6 <- invertebrate_sheets_Y6$`Sweep Crustacean abundance`
+sweep_Y7 <- invertebrate_sheets_Y7$`Sweep Crustacean Abundance`
+zooplankton_Y6 <- invertebrate_sheets_Y6$`Zooplankton`
+zooplankton_Y7 <- invertebrate_sheets_Y7$`Zooplankton`
+
+# Clean zooplankton data:
+# Move first row of zooplankton to column names:
+zooplankton_Y6_colnames <- zooplankton_Y6[1, ]
+names(zooplankton_Y6) <- zooplankton_Y6_colnames
+zooplankton_Y6 <- zooplankton_Y6[-1, ] # Remove first row
+colnames(zooplankton_Y6)[1] <- "Site code"
+colnames(zooplankton_Y6)[4] <- "Month collected"
+zooplankton_Y6$`Site code`[zooplankton_Y6$`Site code` == 2038] <- 2652 # Fix Broken River site code
+zooplankton_Y6$Year <- "2024"
+
+# Move first row of zooplankton to column names:
+zooplankton_Y7_colnames <- zooplankton_Y7[1, ]
+names(zooplankton_Y7) <- zooplankton_Y7_colnames
+zooplankton_Y7 <- zooplankton_Y7[-1, ] # Remove first row
+colnames(zooplankton_Y7)[1] <- "Site code"
+zooplankton_Y7$`Site code`[zooplankton_Y7$`Site code` == 2038] <- 2652 # Fix Broken River site code
+zooplankton_Y7$Year <- "2025"
+
+# Check columns in both zooplankton datasets match each other:
+which(colnames(zooplankton_Y6) != colnames(zooplankton_Y7)) # None
+
+# Combine zooplankton dataframes:
+zooplankton <- rbind(zooplankton_Y6, zooplankton_Y7)
+
+# Clean sweep data:
+sweep_Y6 <- sweep_Y6[-28, ] # Remove last row
+sweep_Y6$Year <- "2024"
+
+sweep_Y7 <- sweep_Y7[-28, ] # Remove last row
+sweep_Y7$Year <- "2025"
+
+colnames(sweep_Y6) <- colnames(sweep_Y7) # Make consistent between dataframes - Y7 is more correct
+sweep <- rbind(sweep_Y6, sweep_Y7) # Combine into a single dataframe
+
+# Remove totals from both datasets:
+sweep <- sweep[, !colnames(sweep) %in% c("Decapoda (damaged)", "total_crustaceans")] # Remove totals
+zooplankton <- zooplankton[, !colnames(zooplankton) %in% c("Total Zooplankton")]
+zooplankton$`Date sampled` <- sweep$`Date sampled` # carry zooplankton date sampled over from sweep data
+
+# Create a dataframe of samples only:
+crustacea_samples <- sweep[, c("Site code", "Site", "Date sampled", "Month collected", "Year")]
+crustacea_samples$smpcode <- paste0(crustacea_samples$`Site code`, "-", format(as.Date(crustacea_samples$`Date sampled`), "%m-%y"))
+crustacea_samples$after <- 0
+crustacea_samples$after[crustacea_samples$`Month collected` %in% c("November", "December", "January")] <- 1
+crustacea_samples$impact <- 0
+crustacea_samples$impact[!crustacea_samples$`Site code` %in% control_sites] <- 1 # 1 indicates impact
+
+# Add smpcode to zooplankton and sweep data:
+zooplankton$smpcode <- paste0(zooplankton$`Site code`, "-", format(as.Date(zooplankton$`Date sampled`), "%m-%y")) # Add sample code
+sweep$smpcode <- paste0(sweep$`Site code`, "-", format(as.Date(sweep$`Date sampled`), "%m-%y")) # Add sample code
+
+# Isolate zooplankton by taxa (rather than index, like I did last time):
+zooplankton_taxa <- c("Bosminidae", "chydoridae", "macrothricidae", "ilyocryptidae", "daphniidae", "Imm/Dam", "Calanoida", "cyclopoida", "harpacticoida", "copepod nauplius", "branchionidae", "epiphanidae", "Euclanidae", "Lecanidae", "Filiniidae", "Trichotriidae", "Asplanchnidae", "Bdelloida", "Ostracoda")
+
+zooplankton_biota <- zooplankton[, zooplankton_taxa] # Keep only columns with biota data
+rownames(zooplankton_biota) <- zooplankton$smpcode
+zooplankton_biota[is.na(zooplankton_biota)] <- 0 # Replace NAs with 0
+
+sweep_biota <- sweep[, !colnames(sweep) %in% c("Site code", "Site", "Date sampled", "Month collected", "smpcode", "Year")] # Keep only columns with biota data
+rownames(sweep_biota) <- sweep$smpcode
+
+# Harmonise species names:
+colnames(sweep_biota)[colnames(sweep_biota) == "Paratya australiensis"] <- "Paratya spp"
+colnames(sweep_biota)[colnames(sweep_biota) == "Caridina mccullochi"] <- "Caridina spp"
+colnames(sweep_biota)[colnames(sweep_biota) == "Macrobrachium australiense"] <- "Macrobrachium spp"
+colnames(sweep_biota)[colnames(sweep_biota) == "Cherax"] <- "Cherax spp"
+
+sweep_biota[is.na(sweep_biota)] <- 0 # Replace NAs with 0
+biota <- cbind(sweep_biota, zooplankton_biota[match(rownames(sweep_biota), rownames(zooplankton_biota)), ])
+
+# convert all to numeric:
+biota[] <- lapply(biota, function(x) as.numeric(as.character(x)))
+
+# Join back to crustacea_samples:
+crustacea_abundance <- cbind(crustacea_samples, biota[match(crustacea_samples$smpcode, rownames(biota)), ])
+
+# Convert to long format across species:
+crustacea_abundance_long <- crustacea_abundance %>%
+  pivot_longer(cols = colnames(biota),
+               names_to = "Species",
+               values_to = "Abundance")
+
+# Create a lookup table for species names and index number (for consistency between datasets):
+biota_lookup <- data.frame(species = colnames(biota), 
+                           species_no = 1:ncol(biota),
+                           alt_name = NA)
+
+# Add taxon number and site number:
+crustacea_abundance_long$taxon_no <- biota_lookup$species_no[match(crustacea_abundance_long$Species, biota_lookup$species)]
+crustacea_abundance_long$site_no <- as.numeric(as.factor(crustacea_abundance_long$`Site code`))
+
+### Biomass data:
+biomass_Y6 <- invertebrate_sheets_Y6$`Sweep Crustacean Biomass`
+biomass_Y7 <- invertebrate_sheets_Y7$`Sweep Crustacean Biomass`
+
+colnames(biomass_Y6) <- colnames(biomass_Y7) # Make consistent between dataframes - Y7 is more correct
+
+biomass <- rbind(biomass_Y6, biomass_Y7)
+
+biomass$smpcode <- paste0(biomass$`Site code`, "-", format(as.Date(biomass$`Date sampled`), "%m-%y")) # Add sample code
+biomass_samples <- biomass[, colnames(biomass) %in% c("smpcode", "Site code", "Site", "Date sampled", "Month collected")]
+biomass_biota <- biomass[, colnames(biomass) %in% c("smpcode", "Paratya australiensis", "Caridina mccullochi", "Macrobrachium australiense", "Decapoda (Immature)", "Cherax")]
+
+# biomass_biota[is.na(biomass_biota)] <- 0 # Replace NAs with 0
+rownames(biomass_biota) <- biomass_biota$smpcode
+biomass_biota[is.na(biomass_biota)] <- 0 # Replace NAs with 0
+biomass_biota$smpcode <- NULL # Can remove now
+biomass_biota <- biomass_biota[match(crustacea_samples$smpcode, rownames(biomass_biota)), ] # Match to biota rows
+
+# Convert to long format (with columns "Paratya australiensis", "Caridina mccullichi", "Macrobrachium australiense", "Decapoda (Immature)", "Cherax" as rows):
+library(dplyr)
+library(tidyverse)
+
+biomass_biota_long <- biomass %>%
+  pivot_longer(cols = c("Paratya spp", "Caridina mccullochi", "Macrobrachium australiense", "Decapoda (immature)", "Cherax"),
+               names_to = "Species",
+               values_to = "Biomass_mg")
+
+biomass_biota_long <- biomass_biota_long[, c("smpcode", "Site code", "Site", "Date sampled", "Month collected", "Species", "Biomass_mg")]
+biomass_biota_long[is.na(biomass_biota_long$Biomass_mg), "Biomass_mg"] <- 0 # Replace NAs with 0
+
+# Check that each species is occurring in a site at least once:
+biomass_occ_table <- as.data.frame(table(biomass_biota_long$Species[biomass_biota_long$Biomass_mg > 0], biomass_biota_long$`Site code`[biomass_biota_long$Biomass_mg > 0]))
+
+# Append occurrence in biomass_occ_table to biomass_biota_long:
+biomass_biota_long$occurrence <- 0
+for (i in 1:nrow(biomass_biota_long)){
+  
+  # iterate over species:
+  species_i <- biomass_biota_long$Species[i]
+  
+  # iterate over site:
+  site_i <- biomass_biota_long$`Site code`[i]
+  
+  # calculate species occurrence at each site:
+  occ_i <- biomass_occ_table$Freq[biomass_occ_table$Var1 == species_i & biomass_occ_table$Var2 == site_i]
+  if (length(occ_i) > 0){
+    biomass_biota_long$occurrence[i] <- occ_i
+  }
+}
+
+# Remove species not found at a site:
+# biomass_biota_long <- biomass_biota_long[biomass_biota_long$occurrence > 0, ]
+# Actually, hurdle model now takes care of this part.
+biomass_biota_long$occurrence <- NULL # Can remove now
+
+# Harmonise species names:
+biomass_biota_long$Species[biomass_biota_long$Species == "Paratya australiensis"] <- "Paratya spp"
+biomass_biota_long$Species[biomass_biota_long$Species == "Caridina mccullochi"] <- "Caridina spp"
+biomass_biota_long$Species[biomass_biota_long$Species == "Macrobrachium australiense"] <- "Macrobrachium spp"
+biomass_biota_long$Species[biomass_biota_long$Species == "Decapoda (Immature)"] <- "Decapod (immature)"
+biomass_biota_long$Species[biomass_biota_long$Species == "Cherax"] <- "Cherax spp"
+
+# Add abundance from sweep_biota
+# Can just match because biomass_biota_long is calculated from abundance and weight:
+biomass_biota_long$Abundance <- 0
+for (i in 1:nrow(biomass_biota_long)){
+  for (j in 1:ncol(sweep_biota)){
+    if (colnames(sweep_biota)[j] == biomass_biota_long$Species[i]){
+      biomass_biota_long$Abundance[i] <- sweep_biota[biomass_biota_long$smpcode[i], j]
+    }
+  }
+}
+
+# Check that all abundances are > 0:
+# all(biomass_biota_long$Abundance > 0) # TRUE
+# Actually, doesn't matter.
+
+# Add all other variables to the dataframe:
+biomass_biota_long$after <- 0
+biomass_biota_long$after[biomass_biota_long$`Month collected` %in% c("November", "December", "January")] <- 1
+biomass_biota_long$impact <- 0
+biomass_biota_long$impact[!biomass_biota_long$`Site code` %in% control_sites] <- 1 # 1 indicates impact
+biomass_biota_long$site_no <- as.numeric(factor(biomass_biota_long$`Site code`))
+biomass_biota_long$species_no <- biota_lookup$species_no[match(biomass_biota_long$Species, biota_lookup$species)]
+biomass_biota_long$Year <- ifelse(biomass_biota_long$`Date sampled` < as.Date("2025-07-01"), "2024", "2025")
+
+### Spawning
+spawning_Y6 <- invertebrate_sheets_Y6$`Sweep Crustacean_Reproduction`
+spawning_Y7 <- invertebrate_sheets_Y7$`Sweep Crustacean Reprod`
+
+spawning_Y6$Year <- "2024"
+spawning_Y7$Year <- "2025"
+
+# Combine spawning data:
+spawning_Y6$Replicate <- NULL
+colnames(spawning_Y6) <- colnames(spawning_Y7) # Make consistent between dataframes - Y7 is more correct
+spawning <- rbind(spawning_Y6, spawning_Y7)
+
+# Harmonise species names:
+spawning$Species[spawning$Species == "Paratya australiensis"] <- "Paratya spp"
+spawning$Species[spawning$Species == "Caridina mccullochi"] <- "Caridina spp"
+spawning$Species[spawning$Species == "Caridina mccullichi"] <- "Caridina spp"
+spawning$Species[spawning$Species == "Decapoda (Imm)"] <- "Decapod (immature)"
+spawning$Species[spawning$Species == "Decapoda (Dam)"] <- "Decapod (damaged)"
+spawning$Species[spawning$Species == "Macrobrachium australiense"] <- "Macrobrachium spp"
+spawning$Species[spawning$Species == "Cherax"] <- "Cherax spp"
+
+# I think that the dataset should ideally be analysed with a presence-absence model, as the probability of encountering animals with eggs and without eggs are not independent (i.e., picking up a single individual with eggs reduces the probability of picking up an individual without eggs).
+
+# The code below prepares data in presence-absence long form for such an analysis, which I will broach in a future year.
+
+# spawning_long_form <- spawning[0, c("Site code", "Site", "Date Collected", "Month collected", "Replicate", "Species")]
+# 
+# for (i in 1:nrow(spawning)){
+#   row_i <- spawning[i,]
+#   eggs_i <- c(rep(1, times = row_i$`No. with eggs`), rep(0, times = row_i$`No. without eggs`))
+#   spawning_long_form <- rbind(spawning_long_form, 
+#                               data.frame("Site code" = rep(row_i$`Site code`, times = length(eggs_i)),
+#                                          "Site" = rep(row_i$Site, times = length(eggs_i)),
+#                                          "Date Collected" = rep(row_i$`Date Collected`, times = length(eggs_i)),
+#                                          "Month collected" = rep(row_i$`Month collected`, times = length(eggs_i)),
+#                                          "Replicate" = rep(row_i$Replicate, times = length(eggs_i)),
+#                                          "Species" = rep(row_i$Species, times = length(eggs_i)),
+#                                          "eggs" = eggs_i))
+# }
+
+# remove damaged and immature:
+spawning <- spawning[!spawning$Species %in% c("Decapoda (damaged)", "Decapoda (immature)"), ]
+
+# Revise in long-format:
+spawning_long_form <- as.data.frame(matrix(nrow = 0, ncol = 6)) 
+colnames(spawning_long_form) <- c("Site code", "Site", "Date collected", "Month collected", "Species", "eggs")
+ 
+for (i in 1:nrow(spawning)){
+  row_i <- spawning[i,]
+  eggs_i <- c(rep(1, times = row_i$`Number with eggs`), rep(0, times = row_i$`Number without eggs`))
+  df_i <- data.frame(`Site code` = rep(row_i$`Site code`, times = length(eggs_i)),
+                     Site = rep(row_i$Site, times = length(eggs_i)),
+                     `Date collected` = rep(row_i$`Date collected`, times = length(eggs_i)),
+                     `Month collected` = rep(row_i$`Month collected`, times = length(eggs_i)),
+                     Species = rep(row_i$Species, times = length(eggs_i)),
+                     eggs = eggs_i)
+  spawning_long_form <- rbind(spawning_long_form, df_i)
+}
+
+colnames(spawning_long_form) <- c("Site code", "Site", "Date collected", "Month collected", "Species", "eggs")
+
+# Check species names make sense:
+# unique(spawning_long_form$Species) # "Paratya spp"       "Caridina spp"      "Macrobrachium spp" "Cherax spp"
+
+# create smpcode:
+spawning_long_form$smpcode <- paste0(spawning_long_form$`Site code`, "-", format(as.Date(spawning_long_form$`Date collected`), "%m-%y")) # Add sample code
+spawning_long_form$after <- 0
+spawning_long_form$after[spawning_long_form$`Month collected` %in% c("November", "December", "January")] <- 1
+spawning_long_form$impact <- 0
+spawning_long_form$impact[!spawning_long_form$`Site code` %in% control_sites] <- 1 # 1 indicates impact
+spawning_long_form$Year <- ifelse(spawning_long_form$`Date collected` < as.Date("2025-07-01"), "2024", "2025")
+
+# Add site_no and species_no:
+spawning_long_form$site_no <- as.numeric(factor(spawning_long_form$`Site code`))
+spawning_long_form$species_no <- as.numeric(factor(spawning_long_form$Species))
+
+### Save files
+
+# Biomarker model dataset
+saveRDS(biomarkers, file = "data/crustacea/biomarkers.RData")
+
+# Abundance model dataset
+# saveRDS(biota, file = "data/crustacea/crustacea_biota.RData")
+# saveRDS(crustacea_samples, file = "data/crustacea/crustacea_samples.RData")
+saveRDS(crustacea_abundance_long, file = "data/crustacea/crustacea_abundance_long.RData")
+
+# Biomass and occurrence model
+saveRDS(biomass_biota, file = "data/crustacea/biomass_biota.RData")
+saveRDS(biomass_biota_long, file = "data/crustacea/biomass_biota_long.RData")
+
+# Spawning model dataset
+# saveRDS(spawning_biota_ct, file = "data/crustacea/spawning_biota.RData")
+# saveRDS(spawning_samples, file = "data/crustacea/spawning_samples.RData")
+saveRDS(spawning_long_form, file = "data/crustacea/spawning.RData")
+                                    
+
+```

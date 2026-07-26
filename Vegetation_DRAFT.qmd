@@ -1,0 +1,1626 @@
+---
+title: "Flow-MER 2.0 2026 Goulburn River Selected Area Scientific Report - ARI Vegetation data analysis and outputs."
+author: "Thomas Wilkins, Angus Webb, Wim Bovill, Kay Morris"
+format:
+  docx:
+    reference-doc: template.docx
+    toc: true
+    number-sections: false
+editor: visual
+link-citations: true
+citecolor: default
+csl: csiro.csl
+bibliography: references.bib
+---
+
+```{r}
+#| label: setup
+#| include: false
+#| warning: false
+#| message: false
+#| echo: false
+
+# Load packages
+source("code/functions.R")
+source("code/CEWH_palette.R")
+
+load_packages(c("tidyverse", "rstan", "ggplot2"))
+
+# setup
+proj_seed <- 56024
+set.seed(proj_seed)
+
+load_veg_draws <- function(period = "all"){
+  if (period == "all"){
+    if (!exists("veg_pa_draws")){
+      veg_pa_draws <- readRDS("draws/veg_multitaxon_pa_draws.RData")
+      assign("veg_pa_draws", veg_pa_draws, envir = .GlobalEnv)
+    }
+    if (!exists("veg_IVT_pa_draws")){
+      veg_IVT_pa_draws <- readRDS("draws/veg_IVT_multitaxon_pa_draws.RData")
+      assign("veg_IVT_pa_draws", veg_IVT_pa_draws, envir = .GlobalEnv)
+    }
+    if (!exists("veg_winter_pa_draws")){
+      veg_winter_pa_draws <- readRDS("draws/veg_winter_multitaxon_pa_draws.RData")
+      assign("veg_winter_pa_draws", veg_winter_pa_draws, envir = .GlobalEnv)
+    }
+  } else {
+    stop("Period must be one of 'all', 'IVT', or 'winter'")
+  }
+}
+
+load_veg_draws()
+
+```
+
+## 1. Introduction
+
+This document details the analysis of riparian groundlayer vegetation in the Goulburn River, spanning years from 2014 to 2026. For this analysis, we are interested in predicting the effects of inundation period on the occurrences and abundances of vegetation.
+
+To assess the effect of inundation period on vegetation occurrence, we fitted models to inundation during three target periods (1) The full year, taking total inundation from the preceding 365 days to each survey; (2) The peak growth period, taking total inundation from the preceding December, January and February that includes regulated Inter-Valley Transfer (IVT) flows and non-regulated flows, to predict occurrence in March and April (henceforth referred as "IVT period"); (3) the dormancy period, taking inundation from the preceding June, July and August (the winter period) to predict occurrence in September and October (henceforth referred as "winter period"), and (4) the pre-dormancy period, taking inundation from the preceding March, April and May (autumn period) to predict occurrence in June and July.
+
+We specified hierarchical mixed-effects Bernoulli models for presence-absences within each vegetation group (all ground layer, inundation tolerant, grass species, sedge species, Juncus species), and target species (*Alternanthera denticulata*, *Persicaria prostrata* and *Poa labillardierei*), developed within the Bayesian framework of Stan [@gelman2015; @carpenter2017]. Using these methods, we have addressed the following questions relating to groundlayer in study sites across the Goulburn River and Northern Victorian Territories:
+
+1.  How does inundation affect the occurrence of vegetation groups?
+
+2.  Does the occurrence of vegetation groups vary across bank zones?
+
+3.  How does annual inundation, IVT innundation, Winter inundation and Autumn inundation affect the occurrence of vegetation groups?
+
+Sections 1 and 2 of this document should be useful for preparing the chapter in the annual scientific report. Later sections provide greater technical details of the modelling and are not suitable for the general report.
+
+### 1.1. Model overview
+
+Inundation was treated as present if the measured water elevation (m_AHD) at the time of survey exceeded the ground level elevation by at least 25 cm. For each of the preceding days in the target period, if inundation was present, then that day was counted towards the total inundation period (days) prior to the survey date.
+
+Vegetation data were collected from three sites along the Goulburn River (Loch Garry, McCoy's Bridge and Darcy's Track), with surveys conducted in years from 2014 to 2024. At each site, vegetation was surveyed at 3-5 transects, with 5-10 quadrats surveyed at each transect. Each quadrat was assigned to one of four bank zones (1a, 1b, 2, 3 or 4), representing increasing distance from the river channel. Vegetation presence-absence data were recorded for each quadrat for all ground layer species, as well as for specific vegetation groups (inundation tolerant species, grass species, sedge species and Juncus species) and target species (*Alternanthera denticulata*, *Persicaria prostrata* and *Poa labillardierei*). *For this analysis, we omitted data from Darcy's Track due to issues with elevation at the site, and omitted surveys from 2014 and 2015 due to unequal sampling effort between bank zones at each sampling point.*
+
+Vegetation presence-absence data were modelled as a function of inundation period (days), with random effects specified for each bank zone, transect number, year of survey, and site. The model was adapted from previous year's reports (e.g., @webb), which was specified as a hierarchical model for predicting occurrence or abundance from each taxon group $j$ and observation $i$, for a given sampling year $m$. For presence-absences, likelihood was expressed as a logit-transformed linear predictor ($\mu_{i,j}$), composed of fixed and random effects:
+
+$$
+y_{ij} \sim Bernoulli(\mu_{ij})
+$$
+
+$$
+logit(\mu_{i,j}) = \beta_{0j} + \beta_{1j} * \frac{W_i^{\kappa_j} - 1}{\kappa_j} + \beta_{2j} * \frac{W_i^{\kappa_j} - 1}{\kappa_j}^2 + \alpha_{site[k,j]} + \alpha_{zone[m,j]} + \alpha_{year[t]} + \alpha_{transect[d]}
+$$
+
+In [@eq-lp], $\beta_{0j}$ represents a taxon-specific intercept, and regression slopes $\beta_{1j}$ and $\beta_{2j}$ imply taxon-specific coefficients fitted to a non-monotonic function. $\kappa_j$ represents an integer governing the shape of the non-monotonic function [@mandel1981]. Random effects were specified for each bank zone $m$ (represented by $\alpha_{zone[m,j]}$) within each each site $k$ (represented by $\alpha_{site[k,j]}$), as well as random walk models for surveys conducted on year $t$ (represented by $\alpha_{year[t]}$) and distance from downstream point$^\dagger$ $d$ (represented by $\alpha_{transect[d]}$.
+
+## 2. Results and graphical outputs
+
+The results of the model are presented in three sections:
+
+1.  Model estimates for the effect sizes of inundation period on vegetation group occurrence [@fig-coef].
+
+2.  Model estimates for the effect of bank zone on each vegetation group [@fig-bank_zone_resp].
+
+3.  Estimated occurrence of each vegetation group across inundation periods (up to 250 days for full year, 90 days for IVT and winter flow periods), based on observations from surveys taken across all seasons of the year [@fig-occurrence_365], during the IVT period and winter period [@fig-occurrence_IVT].
+
+### 2.1. Effect of inundation period on model coefficients
+
+We inferred the effects of inundation period on vegetation group occurrence by examining the regression coefficients for the effects of inundation period on vegetation group occurrence, with 95% Bayesian Credible Intervals (BCI) to indicate posterior confidence. The figure below shows the regression coefficients for the effects of inundation period on vegetation group occurrence, with 95% Bayesian Credible Intervals (BCI). Coefficients are shown for the full model (black), the IVT model (green), and the winter model (blue) [@fig-coef].
+
+The first regression term ($\beta_1$) indicates the linear influence of inundation period on vegetation occurrence, where a positive value indicates positive effects of inundation on vegetation occurrence, and a negative value indicates negative effects of inundation on vegetation occurrence. If the 95% BCI includes 0, then there is little evidence of a linear effect of inundation period on vegetation occurrence.
+
+The second term ($\beta_2$) indicates the quadratic influence of inundation period on vegetation occurrence, where a negative value indicates a concave (inverted U-shaped) response of vegetation occurrence to inundation period. If the 95% BCI includes 0, then there is little evidence of a quadratic effect of inundation period on vegetation occurrence. The baseline occurrence of each vegetation group indicates how likely that plant group was to occur before the effects of inundation are considered.
+
+#### 2.1.1. Overview of flow effect trends
+
+Ground layer had a very high baseline occurrence (near 1), with a moderate positive linear effect of inundation period (that included 0 in the 95% BCI) and a weak negative quadratic effect. Inundation tolerant species had a moderately high baseline occurrence (median close to 0.7, little variation between period), with a weak positive linear effect of inundation period during winter and a moderate quadratic effect during the full year and IVT periods.
+
+Grass species had a moderate baseline occurrence (median close to 0.5), with a weak negative linear effect of inundation period and a weak quadratic effect. Juncus species had a low baseline occurrence (medians between 0.2 to 0.4), with a moderate negative linear effect of inundation during the full year and IVT periods, and a moderate quadratic effect in the full year model only. The estimated occurrence of Sedge species was moderately low (median close to 0.4), with no noteworthy linear or quadratic responses to inundation period.
+
+*Alternanthera denticulata* had a moderate baseline occurrence, with a weak positive linear effect of inundation period and a strong quadratic response during the full and IVT survey period (weaker in the winter period). The median baseline occurrence of *Persicaria prostrata* was close to 0.4, with a moderate positive linear effect of inundation period during the IVT survey period and a moderate quadratic effect (during the IVT only). *Poa labillardierei* had a very low baseline occurrence in the full and winter survey period (median close to 0.1) and very low during the IVT period (median near 0), with a strong negative linear effect of inundation period in all three periods and and a weak quadratic effect during the full and winter survey period.
+
+```{r}
+#| label: fig-coef
+#| echo: false
+#| fig-width: 8
+#| fig-height: 6
+#| fig-cap: "Regression coefficients for the effects of inundation period on vegetation group occurrence, with 95% Bayesian Credible Intervals (BCI). Coefficients are shown for the full model (black), the IVT model (green), and winter model (blue). The first regression term (β1) indicates the linear influence of inundation period on vegetation occurrence, while the second term (β2) indicates the quadratic influence of inundation period on vegetation occurrence. The baseline occurrence of each vegetation group indicates how likely that plant group was to occur before the effects of inundation are considered."
+
+# read in stan data:
+veg_model_standata <- readRDS("data/veg_model_standata.RData")
+veg_env <- readRDS("data/veg_env.RData")
+
+### read in draws:
+load_veg_draws()
+
+# coefficient plot
+### Summarise quantiles for Q, antQ and site:
+
+### Site code reference:
+
+# 1. Loch Garry -> Shepparton Gauge (ID: 405204)
+# 2. McCoy's Bridge (ID: 405232)
+# 3. Pyke Road -> Darcy's Track -> Murchison station (ID: 405200)
+# 4. Yambuna -> Barmah (ID: 409215)
+
+# extract draws for each site-specific parameter:
+W_draws <- veg_pa_draws$beta_1   # Inundation days
+W2_draws <- veg_pa_draws$beta_2  # Inundation days squared
+sp_draws <- boot::inv.logit(veg_pa_draws$a_species)  # species effect
+
+W_IVT_draws <- veg_IVT_pa_draws$beta_1   # Inundation days
+W2_IVT_draws <- veg_IVT_pa_draws$beta_2  # Inundation days squared
+sp_IVT_draws <- boot::inv.logit(veg_IVT_pa_draws$a_species)  # species effect
+
+W_winter_draws <- veg_winter_pa_draws$beta_1   # Inundation days
+W2_winter_draws <- veg_winter_pa_draws$beta_2  # Inundation days squared
+sp_winter_draws <- boot::inv.logit(veg_winter_pa_draws$a_species)  # species effect
+
+# create empty lists to hold quantile data:
+W_quants <- list()
+W2_quants <- list()
+sp_quants <- list()
+
+W_IVT_quants <- list()
+W2_IVT_quants <- list()
+sp_IVT_quants <- list()
+
+W_winter_quants <- list()
+W2_winter_quants <- list()
+sp_winter_quants <- list()
+
+# populate lists with quantiles:
+for (i in 1:ncol(W_draws)){
+  W_quants[[i]] <- quantile(W_draws[,i], probs = c(0.025, 0.5, 0.975))
+  W2_quants[[i]] <- quantile(W2_draws[,i], probs = c(0.025, 0.5, 0.975))
+  sp_quants[[i]] <- quantile(sp_draws[,i], probs = c(0.025, 0.5, 0.975))
+  
+  W_IVT_quants[[i]] <- quantile(W_IVT_draws[,i], probs = c(0.025, 0.5, 0.975))
+  W2_IVT_quants[[i]] <- quantile(W2_IVT_draws[,i], probs = c(0.025, 0.5, 0.975))
+  sp_IVT_quants[[i]] <- quantile(sp_IVT_draws[,i], probs = c(0.025, 0.5, 0.975))
+  
+  W_winter_quants[[i]] <- quantile(W_winter_draws[,i], probs = c(0.025, 0.5, 0.975))
+  W2_winter_quants[[i]] <- quantile(W2_winter_draws[,i], probs = c(0.025, 0.5, 0.975))
+  sp_winter_quants[[i]] <- quantile(sp_winter_draws[,i], probs = c(0.025, 0.5, 0.975))
+}
+
+# convert lists into dataframes:
+W_quants_df <- do.call(rbind.data.frame, W_quants)
+W2_quants_df <- do.call(rbind.data.frame, W2_quants)
+sp_quants_df <- do.call(rbind.data.frame, sp_quants)
+
+W_IVT_quants_df <- do.call(rbind.data.frame, W_IVT_quants)
+W2_IVT_quants_df <- do.call(rbind.data.frame, W2_IVT_quants)
+sp_IVT_quants_df <- do.call(rbind.data.frame, sp_IVT_quants)
+
+W_winter_quants_df <- do.call(rbind.data.frame, W_winter_quants)
+W2_winter_quants_df <- do.call(rbind.data.frame, W2_winter_quants)
+sp_winter_quants_df <- do.call(rbind.data.frame, sp_winter_quants)
+
+# create useful and common names between dataframes:
+sp_names <- gsub("_", " ", colnames(veg_model_standata$pa)) # remove underscore
+sp_names <- paste0(toupper(substr(sp_names, 1, 1)), substr(sp_names, 2, nchar(sp_names))) # Correct case
+
+names(W_quants_df) <- names(W2_quants_df) <- names(sp_quants_df) <- c("low", "median", "high")
+names(W_IVT_quants_df) <- names(W2_IVT_quants_df) <- names(sp_IVT_quants_df) <- c("low", "median", "high")
+names(W_winter_quants_df) <- names(W2_winter_quants_df) <- names(sp_winter_quants_df) <- c("low", "median", "high")
+
+W_quants_df$veg_group <- W2_quants_df$veg_group <- sp_quants_df$veg_group <- sp_names
+W_IVT_quants_df$veg_group <- W2_IVT_quants_df$veg_group <- sp_IVT_quants_df$veg_group <- sp_names
+W_winter_quants_df$veg_group <- W2_winter_quants_df$veg_group <- sp_winter_quants_df$veg_group <- sp_names
+
+# add variable name to each dataframe then combine:
+W_quants_df$var <- W_IVT_quants_df$var <- W_winter_quants_df$var <- "W"
+W2_quants_df$var <- W2_IVT_quants_df$var <- W2_winter_quants_df$var <-  "W2"
+sp_quants_df$var <- sp_IVT_quants_df$var <- sp_winter_quants_df$var <- "species"
+
+flow_quants <- rbind(W_quants_df, W2_quants_df, sp_quants_df)
+flow_IVT_quants <- rbind(W_IVT_quants_df, W2_IVT_quants_df, sp_IVT_quants_df)
+flow_winter_quants <- rbind(W_winter_quants_df, W2_winter_quants_df, sp_winter_quants_df)
+
+### Coefficient plot code
+par(mar = c(2,0,0,0))
+
+# Variable names:
+vars <- c("W","W2","species")
+lo <- layout(matrix(c(1:3,4,4,4),nrow = 2, byrow=TRUE),heights = c(10, 1.5), widths = c(14,rep(10,2)))
+
+ptsize <- 1.5
+ptlwd <- 2
+ptdist <- 0.15
+barwidth <- 0.02
+set_colours()
+
+seti <- flow_quants[flow_quants$var == "W",]
+seti_IVT <- flow_IVT_quants[flow_quants$var == "W",]
+seti_winter <- flow_winter_quants[flow_winter_quants$var == "W",]
+
+# Set iorder
+iorder <- c(4:8, 1:3)
+iorder <- c(3:1, 8:4)
+
+for(i in 1:length(vars)){
+  # set first column with margins to allow axis tick labels
+  if(i == 1){
+    par(mar = c(2,10,3,1))
+  } else {
+    par(mar = c(2,1,3,1))
+  }
+  # Create subset for each variable:
+  seti <- flow_quants[flow_quants$var == vars[i],]
+  seti_IVT <- flow_IVT_quants[flow_IVT_quants$var == vars[i],]
+  seti_winter <- flow_winter_quants[flow_winter_quants$var == vars[i],]
+  
+  # Reorder dataframes
+  seti <- seti[iorder,]
+  seti_IVT <- seti_IVT[iorder,]
+  seti_winter <- seti_winter[iorder,]
+  
+  # Set xlim to cover both sets of quantiles
+  plot(c(seti_IVT$low,seti_IVT$high),rep(iorder,2),type = 'n', axes = FALSE, ylab = "",
+       xlab="", ylim = c(0.5, nrow(seti)+1))
+  
+  if (i == 3){
+    abline(v = 0.5, lty = 3)
+  } else {
+    abline(v = 0, lty = 3)
+  }
+  
+  # Plot points
+  points(seti$median,(1:nrow(seti))+ptdist, col = col1, cex = ptsize, pch = 16)
+  points(seti_IVT$median,(1:nrow(seti_IVT)), col = col8, cex = ptsize, pch = 16)
+  points(seti_winter$median,(1:nrow(seti_winter))-ptdist, col = col2, cex = ptsize, pch = 16)
+  
+  # Plot lines
+  for(j in 1:nrow(seti)){
+    # as lines
+    # lines(c(seti$low[j],seti$high[j]),c(j,j)+ptdist, col = col1, lwd = ptlwd)
+    # lines(c(seti_IVT$low[j],seti_IVT$high[j]),c(j,j), col = col8, lwd = ptlwd)
+    # lines(c(seti_winter$low[j],seti_winter$high[j]),c(j,j)-ptdist, col = col2, lwd = ptlwd)
+    
+    # as arrows
+    arrows(seti$low[j],j + ptdist,seti$high[j],j + ptdist, col = col1, lwd = ptlwd, angle = 90, code = 3, length = barwidth)
+    arrows(seti_IVT$low[j],j,seti_IVT$high[j],j, col = col8, lwd = ptlwd, angle = 90, code = 3, length = barwidth)
+    arrows(seti_winter$low[j],j - ptdist,seti_winter$high[j],j - ptdist, col = col2, lwd = ptlwd, angle = 90, code = 3, length = barwidth)
+  }
+  
+  # Add legend
+  legend("topleft", legend = c("Full period", "Summer period", "Winter period"), 
+           col = c(col1, col8, col2), pch = 16, bty = "l", cex = 1)
+  
+  # Add titles and axes
+  title(main = c("Linear response (β1)", "Modal response (β2)", "Baseline occurrence")[i], line = 1)
+  
+  axis(1); 
+  if(i == 1){
+    labels <- gsub(" ", "\n", seti$veg_group)
+  }else{
+    labels <- rep("",nrow(seti))
+  }
+  axis(2, at= 1:nrow(seti), labels = labels, las= 1, cex = 0.4)
+  box(bty = "l")
+}
+plot.new();
+title(xlab = "Regression coefficient", line = -2, cex.lab = 1.5)
+
+
+```
+
+### 2.2. Responses at each bank zone
+
+The following figure shows the estimated effects of bank zone on the occurrence of each vegetation group, with 95% Bayesian Credible Intervals (BCI). Zone 1a is the lowest bank zone, closest to the river channel, while zone 4 is the highest bank zone, furthest from the river channel. At each bank zone, coefficients are shown for the full model (black), the IVT model (green), and the winter model (blue) [@fig-bank_zone_resp]. If the regression coefficient is positive, then that vegetation group is more likely to occur in that bank zone than the average occurrence across all bank zones. If the regression coefficient is negative, then that vegetation group is less likely to occur in that bank zone than the average occurrence across all bank zones. If the 95% BCI includes 0, then there is little evidence of an effect of bank zone on vegetation occurrence.
+
+#### 2.2.1. Overview of bank zone trends
+
+There was overall little variation between each of the modelled inundation periods (full year, IVT and winter) in the effects of bank zone on vegetation group occurrence [@fig-bank_zone_resp]. Ground layer was not strongly affected by bank zone, with effect sizes including 0 within a 95% BCI across all zones in all inundation periods. Inundation tolerant species were more likely to occur in lower bank zones (1a and 1b) than higher bank zones (3 and 4), with effect sizes for zones 1a and 1b being positive and effect sizes for zones 3 and 4 being negative, across all inundation periods.
+
+Grass species were more likely to occur in the highest bank zones (4) than other bank zones. Juncus species were less likely to occur in Zone 1a during the IVT period, and Zone 4 during the full 365 day period. Sedge species were more likely to occur in Zone 1a during the full year and IVT periods, and less likely to occur in Zone 4 across all inundation periods.
+
+The effect of bank zone did not strongly influence the occurrence of *Alternanthera denticulata* in any inundation period (all 95% BCI include 0). *Persicaria prostrata* was more likely to occur in middle bank zones (2 and 3) than Zone 4, or lower zones (1a and 1b). *Poa labillardierei* was more likely to occur in Zone 4 than lower bank zones (1a and 1b), with effect sizes for zone 4 being positive, and zone 1b being strongly negative, across all inundation periods.
+
+```{r}
+#| label: fig-bank_zone_resp
+#| fig-width: 8
+#| fig-height: 6
+#| echo: false
+#| fig-cap: "Estimated effects of bank zone on the occurrence of each vegetation group (All groundlayer, inundation tolerant, grass species, Juncus species, Sedge species) and select species (Alternanthera denticulata, Persecaria prostrata, Poa labillardierei), with 95% Bayesian Credible Intervals (BCI). Coefficients are shown for the full model (black), the IVT model (green), and the winter model (blue)."
+
+set_colours()
+
+# read in stan data:
+veg_model_standata <- readRDS("data/veg_model_standata.RData")
+veg_model_IVT_standata <- readRDS("data/veg_model_IVT_standata.RData")
+veg_env <- readRDS("data/veg_env.RData")
+
+### read in draws:
+load_veg_draws()
+
+# create empty lists to hold quantile data:
+Z_quants <- array(data = NA, dim = c(8, 3, 5, 3))
+
+# populate lists with quantiles:
+for (j in 1:veg_model_standata$n_taxa){
+  for (z in 1:veg_model_standata$n_zone){
+    Z_quants[j,,z,1] <- quantile(veg_pa_draws$a_zone[,z,j], probs = c(0.025, 0.5, 0.975))
+    Z_quants[j,,z,2] <- quantile(veg_IVT_pa_draws$a_zone[,z,j], probs = c(0.025, 0.5, 0.975))
+    Z_quants[j,,z,3] <- quantile(veg_winter_pa_draws$a_zone[,z,j], probs = c(0.025, 0.5, 0.975))
+  }
+}
+
+
+# Variable names:
+lo <- layout(matrix(c(1,2,3,4,5,
+                      6,6,6,6,6), nrow = 2, byrow=TRUE),heights = c(10, 2), widths = c(14,rep(6,4)))
+
+# seti <- Z_quants[,,,1] # start with 250 day period
+# iorder <- c(4:8, 1:3)
+iorder <- c(3:1, 8:4)
+
+ptsize <- 1.5
+ptlwd <- 2
+barwidth <- 0.02
+ptdist <- 0.18
+set_colours()
+#quants_sp[s,q,p,t]
+
+for(z in 1:length(Z_quants[1,1,,1])){
+  # set first column with margins to allow axis tick labels
+  if(z == 1){
+    par(mar = c(2,12,3,1))
+  } else {
+    par(mar = c(2,1,3,1))
+  }
+  seti <- Z_quants[,,z,] # z indicates zone
+  seti <- seti[iorder,,] # iorder indicates order of veg groups/species
+  plot(c(seti[,1,1],seti[,3,1]),rep(iorder,2), 
+       xlim = c(min(c(seti[,1,1], seti[,1,2])),
+                max(c(seti[,3,1], seti[,3,2]))),
+       ylim = c(0.5, nrow(seti)+1.5),
+       type = 'n', axes = FALSE, xlab = "",ylab="")
+  points(seti[,2,1],(1:nrow(seti)) + ptdist, col = col1, pch = 16, cex = ptsize)
+  points(seti[,2,2],(1:nrow(seti)), col = col8, pch = 16, cex = ptsize)
+  points(seti[,2,3],(1:nrow(seti)) - ptdist, col = col2, pch = 16, cex = ptsize)
+  for(j in 1:nrow(seti)){
+    # As lines
+    # lines(c(seti[j,1,1],seti[j,3,1]),c(j,j) + ptdist, col = col1, lwd = ptlwd)
+    # lines(c(seti[j,1,2],seti[j,3,2]),c(j,j), col = col8, lwd = ptlwd)
+    # lines(c(seti[j,1,3],seti[j,3,3]),c(j,j) - ptdist, col = col2, lwd = ptlwd)
+    
+    # As arrows:
+    arrows(seti[j,1,1],j + ptdist,seti[j,3,1],j + ptdist, col = col1, lwd = ptlwd, angle = 90, code = 3, length = barwidth)
+    arrows(seti[j,1,2],j,seti[j,3,2],j, col = col8, lwd = ptlwd, angle = 90, code = 3, length = barwidth)
+    arrows(seti[j,1,3],j - ptdist,seti[j,3,3],j - ptdist, col = col2, lwd = ptlwd, angle = 90, code = 3, length = barwidth)
+  }
+  title(main = paste("Zone", c("1a", "1b", "2", "3", "4")[z]), line = 1)
+  abline(v = 0, lty = 3)
+  axis(1); 
+  if(z == 1){
+    labels <- sp_names[c(3:1, 8:4)]
+  }else{
+    labels <- rep("",nrow(seti))
+  }
+  axis(2, at= 1:nrow(seti), labels = labels, las= 1, cex = 0.4)
+  box(bty = "l")
+  # Add legend:
+  if (z == 1){
+    legend("topleft", legend = c("Full period", "Summer period", "Winter period"), 
+           col = c(col1, col8, col2), pch = 16, bty = "l", cex = 1)
+  }
+}
+plot.new();
+title(xlab = "                   Regression coefficient", line = -2, cex.lab = 1.5)
+
+
+```
+
+### 2.3. Predicted occurrence across inundation periods from the full year model
+
+The following figure shows the predicted occurrence of vegetation groups across inundation periods up to 250 days, based on observations from surveys taken across all seasons of the year. Estimates were derived from model coefficients up to 250 days of inundation, as there were very few observations with inundation periods greater than 200-250 days.
+
+#### 2.3.1. Overview of occurrence trends
+
+We predict ground layer species to be present when exposed to 0 to 250 days inundation (all probabilities near 1). Inundation tolerant species were also predicted to be present from 0 to 250 days prior inundation, with a slight peak in occurrence with an inundation period of 125 days.
+
+Grass species were slightly negatively correlated with inundation period, with no strong peak in occurrence after initial inundation. Juncus species were also slightly negatively correlated with inundation period, with a slight plateau in occurrence up to an inundation period of around 50 days. Sedge species were predicted to be present from 0 to 250 days prior inundation, with a slight peak in occurrence at an inundation period of around 80 days.
+
+*Alternanthera denticulata* was predicted to be positively correlated with inundation below 150 days, where occurrence probability peaked and dropped slightly thereafter towards 250 days. *Persicaria prostrata* was predicted to be slightly positively correlated with inundation over the full 250 day period, though there was high uncertainty in occurrence predicted for this species. *Poa labillardierei* was predicted to be negatively correlated with inundation period, with a high probability of occurrence at low inundation periods (0-20 days) and a very low probability of occurrence at high inundation periods (150-250 days).
+
+```{r}
+#| label: fig-occurrence_365
+#| echo: false
+#| fig-width: 8
+#| fig-height: 8
+#| fig-cap: "Predicted occurrence of vegetation groups across inundation periods up to 250 days, based on the full model. Shaded areas represent 95% Bayesian Credible Intervals (BCI). Black lines represent median predicted occurrence."
+
+if (!exists("veg_quantiles_df")){
+  source("code/compile_veg_quantiles.R")
+}
+
+set_colours(alpha = 0.5)
+
+lo <- layout(matrix(c(9,1,2,
+                      9,3,4,
+                      9,5,6,
+                      9,7,8,
+                      0,10,10), ncol = 3, byrow = T), 
+             widths = c(1, 5, 5), 
+             heights = c(5, 5, 5, 5, 2))
+
+#par(mar = c(3.5, 3.5, 1.5, 0))
+par(mar = c(2.5, 2.5, 1.5, 0.5))
+
+#for (j in 1:length(quantiles_list)){
+for (j in 1:max(veg_quantiles_df$sp_no)){
+  resp_year <- veg_quantiles_df[veg_quantiles_df$sp_no == j & veg_quantiles_df$period == "year",]
+  resp_year <- resp_year[resp_year$inund_days <= 250,]
+  
+  # whole year period (366):
+  plot(resp_year$inund_days, 
+       resp_year$med, 
+       ylim = c(0,1), xlim = c(0, max(resp_year$inund_days)), 
+       type = "n", xaxt = "n", yaxt = "n", ylab = "", xlab = "")
+  axis(1, at = c(0, 125, 250))
+  axis(2, at = c(0, 0.5, 1))
+  lines(resp_year$inund_days, resp_year$med, lwd = 1.5)
+  polygon(c(resp_year$inund_days, rev(resp_year$inund_days)), 
+          c(resp_year$lower, rev(resp_year$upper)), 
+          col=col10, border=NA)
+  
+    ## Maybe plot abundance as background plot?
+  title(main = paste0(LETTERS[j], ": ", unique(resp_year$sp_name)), adj = 0)
+  
+  
+}
+
+plot.new()
+title(ylab = "Probability of occurrence", line = -1, cex.lab = 1.5)
+plot.new()
+title(xlab = "Number of days inundated", line = -1, cex.lab = 1.5)
+
+
+
+
+```
+
+### 2.4. Predicted occurrence from IVT and winter flow periods up to 90 days
+
+The following figure ([@fig-occurrence_IVT]) shows the predicted occurrence of vegetation groups across inundation periods up to 90 days, fitted to observations from surveys taken during the IVT and winter period only.
+
+#### 2.4.1. Overview of IVT and winter occurrence trends
+
+Ground layer was predicted to be present if exposed to 0-90 days of inundation in the IVT or winter period ([@fig-occurrence_IVT], panel A; all probabilities near 1), though there was uncertainty predicted in both IVT and winter predictions after 45 days. Inundation tolerant species were also predicted to be present from 0 to 90 days prior inundation, with a slight peak in occurrence with an inundation period of around 40 days during the IVT period, and a more gradual increase in occurrence during the winter period ([@fig-occurrence_IVT], B).
+
+Grass species were slightly negatively correlated with inundation period during both the IVT and winter periods, with no strong peak in occurrence after initial inundation ([@fig-occurrence_IVT], C). Juncus species were also slightly negatively correlated with inundation period during both the IVT and winter periods, with a slight plateau in occurrence up to an inundation period of around 20 days during the IVT period, and a more gradual decrease in occurrence during the winter period ([@fig-occurrence_IVT], D).
+
+Sedge species were predicted to have no positive or negative response to inundation up to approximately 45 days, with a slight peak in occurrence at an inundation period of around 75 days during the winter period, and a more gradual dencrease in occurrence during the IVT period ([@fig-occurrence_IVT], E).
+
+*Alternanthera denticulata* was predicted to have a strong modal response to inundation that differed between the IVT and winter flow periods. In the IVT period, occurrence probability peaked at around 25 days and dropped slightly thereafter towards 90 days, while in the winter period occurrence probability peaked at around 50 days and dropped slightly thereafter towards 90 days([@fig-occurrence_IVT], F).
+
+*Persicaria prostrata* was predicted to have a strong modal response during the IVT period, with occurrence probability peaking at around 40 days and dropping dramatically thereafter, and was not expected to occur after approximately 50 days ([@fig-occurrence_IVT], G). During the winter period, occurrence was predicted to have no strong correlation with inundation.
+
+*Poa labillardierei* was predicted to be negatively correlated with inundation period during both the IVT and winter periods ([@fig-occurrence_IVT], H). There was a high probability of occurrence at low inundation periods (0-20 days during the IVT period, 0-40 days during the winter period), and a very low probability of occurrence at high inundation periods (\>30 days during the IVT period, and \>60 days during the winter period).
+
+```{r}
+#| label: fig-occurrence_IVT
+#| echo: false
+#| fig-width: 8
+#| fig-height: 8
+#| fig-cap: "Predicted occurrence of vegetation groups across inundation periods up to 90 days, based on observations fitted to the summer period (green with solid line) and winter period (grey with dashed line). Shaded areas represent 95% Bayesian Credible Intervals (BCI). Lines represent median predicted occurrence."
+
+if (!exists("veg_quantiles_df")){
+  source("code/compile_veg_quantiles.R")
+}
+set_colours(alpha = 0.5)
+
+lo <- layout(matrix(c(9,1,2,
+                      9,3,4,
+                      9,5,6,
+                      9,7,8,
+                      0,10,10), ncol = 3, byrow = T), 
+             widths = c(1, 5, 5), 
+             heights = c(5, 5, 5, 5, 2))
+
+#par(mar = c(3.5, 3.5, 1.5, 0))
+par(mar = c(2.5, 2.5, 1.5, 0.5))
+
+#for (j in 1:length(quantiles_list)){
+for (j in 1:max(veg_quantiles_df$sp_no)){
+  resp_year_IVT <- veg_quantiles_df[veg_quantiles_df$sp_no == j & veg_quantiles_df$period == "IVT",]
+  resp_year_winter <- veg_quantiles_df[veg_quantiles_df$sp_no == j & veg_quantiles_df$period == "winter",]
+
+  # IVT period (90 days):
+  plot(resp_year_IVT$inund_days, 
+       resp_year_IVT$med, 
+       ylim = c(0,1), xlim = c(0, max(resp_year_IVT$inund_days)), 
+       type = "n", xaxt = "n", yaxt = "n", ylab = "", xlab = "")
+  axis(1, at = c(0, 45, 90))
+  axis(2, at = c(0, 0.5, 1))
+  polygon(c(resp_year_IVT$inund_days, rev(resp_year_IVT$inund_days)), 
+          c(resp_year_IVT$lower, rev(resp_year_IVT$upper)), 
+          col=col8, border=NA)
+  lines(resp_year_IVT$inund_days, resp_year_IVT$med, lty = 1, lwd = 1.5)
+  
+  # Plot Winter period as background
+  polygon(c(resp_year_winter$inund_days, rev(resp_year_winter$inund_days)), 
+          c(resp_year_winter$lower, rev(resp_year_winter$upper)), 
+          col=col1, border=NA)
+  lines(resp_year_winter$inund_days, resp_year_winter$med, lty = 3, lwd = 1.5)
+  
+  title(main = paste0(LETTERS[j], ": ", unique(resp_year_IVT$sp_name)), adj = 0)
+  ## legend
+  if (j == 1){
+    legend("bottomleft", legend = c("Summer period", "Winter period"), lty = c(1,3), lwd = 1.5,
+           fill = c(col8, col1), border = NA, pt.cex = 2, bty = "n", cex = 1)
+  }
+  
+}
+
+plot.new()
+title(ylab = "Probability of occurrence", line = -1, cex.lab = 1.5)
+plot.new()
+title(xlab = "Number of days inundated", line = -1, cex.lab = 1.5)
+
+
+
+
+```
+
+### 2.5. Observed groundlayer cover across each year
+
+Ground layer was summarised as percentage foliage projected cover (%FPC) at each sample point, calculated as the sum of cover values for all ground layer species at that sample. The following figure shows the mean (+/- standard error) %FPC of ground layer vegetation at McCoys Bridge and Loch Garry at each survey averaged across all replicates within each bank zone.
+
+```{r}
+#| label: fig-groundlayer_cover
+#| fig-width: 8
+#| fig-height: 8
+#| fig-cap: "Mean (+/- Standard Error) percentage foliage projected cover (%FPC) of ground layer vegetation at McCoys Bridge (Yellow) and Loch Garry (Green) at each survey averaged across all zones (A), Zone 4 (B), Zone 3 (C), Zone 2 (D), Zone 1b (E), and Zone 1a (F). The y-axis for each panel has been scaled to the range of %FPC in each bank zone."
+#| echo: false
+#| warning: false
+#| message: false
+
+# load data from folder - excel file:
+samples <- readRDS(file = "data/vegetation/groundlayer_samples.RData")
+veg_biota <- readRDS(file = "data/vegetation/groundlayer_biota.RData")
+
+# Get total foliage cover at each sample:
+veg_biota_FPC <- rowSums(veg_biota)
+
+# Add to samples dataframe:
+samples$FPC <- veg_biota_FPC[match(samples$SampleUnitID_BankZone, rownames(veg_biota))]
+
+# Create a dataframe of year and FPC at each site and zone:
+surveys <- data.frame(date = samples$sampleDate,
+                      FPC = samples$FPC,
+                      site = samples$Site,
+                      zone = samples$Zone)
+surveys$date_month <- paste0(substr(surveys$date, 1, 4), "-", substr(surveys$date, 6, 7))
+
+surveys_summary_zones <- surveys %>%
+  group_by(date_month, site, zone) %>%
+  summarise(med = median(FPC, na.rm = TRUE),
+            lower = quantile(FPC, probs = 0.25, na.rm = TRUE),
+            upper = quantile(FPC, probs = 0.75, na.rm = TRUE),
+            min = min(FPC, na.rm = TRUE),
+            max = max(FPC, na.rm = TRUE),
+            mean = mean(FPC, na.rm = TRUE),
+            sd = sd(FPC, na.rm = TRUE),
+            se = sd/sqrt(n()),
+            n = n())
+
+surveys_summary_all <- surveys %>%
+  group_by(date_month, site) %>%
+  summarise(med = median(FPC, na.rm = TRUE),
+            lower = quantile(FPC, probs = 0.25, na.rm = TRUE),
+            upper = quantile(FPC, probs = 0.75, na.rm = TRUE),
+            min = min(FPC, na.rm = TRUE),
+            max = max(FPC, na.rm = TRUE),
+            mean = mean(FPC, na.rm = TRUE),
+            sd = sd(FPC, na.rm = TRUE),
+            se = sd/sqrt(n()),
+            n = n())
+
+surveys_summary_all$zone <- "All zones"
+
+surveys_summary <- rbind(surveys_summary_zones, surveys_summary_all)
+surveys_summary$zone <- factor(surveys_summary$zone, levels = c("All zones", "4", "3", "2", "1b", "1a"))
+
+surveys_summary$zone_no <- as.numeric(surveys_summary$zone)
+
+# Plot observed FPC across each year:
+set_colours()
+
+lo <- makeLayout(cols = 2, rows = 3, nudge = 0)
+
+# adjust margins:
+par(mar = c(4, 2, 2, 1))
+
+n_site <- length(unique(surveys_summary$site))
+col_list <- c(col1, col2, col3, col4, col5, col6, col7)
+
+# By zone:
+n_zone <- length(unique(surveys_summary$zone))
+
+for (z in 1:n_zone){
+  
+  # Subset by zone:
+  zone_data <- surveys_summary[surveys_summary$zone_no == z,]
+  zone_name <- unique(zone_data$zone)
+  
+  r_min <- floor(min(na.omit(zone_data$mean - zone_data$se))/10)*10
+  r_max <- ceiling(max(na.omit(zone_data$mean + zone_data$se))/10)*10
+  
+  # Plot space for each zone:
+  plot(zone_data$mean ~ as.Date(paste0(zone_data$date_month, "-15")), 
+       ylim = c(r_min, r_max), xlim = c(as.Date("2017-01-01"), as.Date("2025-07-01")),
+       type = "n", xlab = "", ylab = "", yaxt = "n", xaxt = "n")
+  axis(1, at = seq(from = as.Date("2017-01-01"), to = as.Date("2025-07-01"), by = "1 year"),
+       labels = format(seq(from = as.Date("2017-01-01"), to = as.Date("2025-07-01"), by = "1 year"), "%b\n%Y"))
+  axis(2, at = seq(r_min, r_max, by = round(((r_max - r_min)/10)/4)*10))
+  box(bty = "l")
+  
+  # Create a horizontal line at 100:
+  abline(h = 100, col = "grey", lty = 3)
+
+  # points(zone_data$mean ~ as.Date(paste0(zone_data$date_month, "-15")), pch = 16, col = col_list[as.numeric(as.factor(zone_data$site))+4])
+  
+  # draw lines between points at each site:
+  for (s in 1:n_site){
+    # Subset site data:
+    site_data <- zone_data[zone_data$site == unique(zone_data$site)[s],]
+    
+    # Plot points:
+    points(site_data$mean ~ as.Date(paste0(site_data$date_month, "-15")), pch = 16, col = col_list[s+4], bg = col_list[s+4])
+    
+    # Plot lines between points
+    lines(site_data$mean ~ as.Date(paste0(site_data$date_month, "-15")), col = col_list[s+4])
+    
+    # Add error bars to each point:
+    arrows(x0 = as.Date(paste0(site_data$date_month, "-15")), 
+          y0 = site_data$mean-site_data$se,, 
+          x1 = as.Date(paste0(site_data$date_month, "-15")), 
+          y1 = site_data$mean+site_data$se, 
+          angle = 90, code = 3, length = 0.05, col = col_list[s+4])
+  }
+
+  if (z == 1){
+    title(main = "A: All zones", adj = 0)
+  } else {
+    title(main = paste0(LETTERS[z], ": Zone ", zone_name), adj = 0)
+  }
+  if (z == 2){
+    legend("topright", legend = unique(surveys$site), pch = 16, col = col_list[1:n_site+4], bty = "n")
+  }
+}
+plot.new()
+title(ylab = "Groundlayer foliage projected cover (% FPC)", cex.lab = 1.5, line = -6)
+plot.new()
+title(xlab = "Survey date (Month, Year)", cex.lab = 1.5, line = -3)
+
+
+
+
+```
+
+### 2.6 Summary of results
+
+The results of the analysis indicate that inundation duration has a significant effect on the occurrence of various vegetation groups in the floodplain environment.
+
+1.  How does inundation affect the occurrence of vegetation groups?
+
+Inundation duration was found to have varying effects on different vegetation groups. Inundation-tolerant species were positively associated with longer inundation periods, while grasses and *Poa labillardierei* were negatively associated with longer inundation periods.
+
+2.  Does the occurrence of vegetation groups vary across bank zones?
+
+Effects of bank zone on vegetation occurrence were generally uncommon, though inundation tolerant species more likely to occur in lower bank zones, and grasses and *Poa labillardierei* more likely to occur in higher bank zones.
+
+3.  How does yearly inundation, IVT flow and winter flow affect the occurrence of vegetation groups?
+
+The analysis revealed that the occurrence of vegetation groups varied across different flow periods. Inundation-tolerant species showed a positive response to longer inundation periods during both IVT and winter flow periods, while grasses and *Poa labillardierei* exhibited negative responses during these periods.
+
+\newpage
+
+## 3. Methods
+
+### 3.1. Preparing data for Stan
+
+The following code chunk prepares the vegetation data for analysis in Stan. We compiled the vegetation data from the Excel file, created a model biota matrix, and prepared the environmental data for use in the model. Eight groups were created to represent the ground layer vegetation, including inundation-tolerant species, grasses, Juncus species, sedges, and a total ground layer sum:
+
+-   Ground layer (total vegetation)
+
+-   Inundation tolerant
+
+-   Grass species
+
+-   Juncus
+
+-   Sedge
+
+-   Poa labillardierei
+
+-   Persicaria prostrata
+
+-   Alternanthera denticulata
+
+Observations for each group were summed at each sample point, then coerced to either 1 if present or 0 if absent, to create a presence-absence matrix for model fitting.
+
+#### 3.1.1 Notes on data preparation
+
+Data for the model were prepared as presence-absence data, as the cover data were highly zero-inflated and right-skewed. Species that could not be identified, or consisted of aggregated taxa (e.g. "Other grasses") were excluded from the analysis. A model for predicting cover-abundance is conceivable, but would require a different model structure (e.g. zero-inflated beta or hurdle model), and is beyond the scope of this report due to time constraints.
+
+The model uses a hierarchical structure, with random intercepts for site, transect, year, and bank zone. As such, the sampling unit is each transect at each site in each year, with multiple subsamples taken at each transect. The random effects account for variation in occurrence due to these factors.
+
+Data from Darcy's Track site was excluded from the analysis due to issues with recording elevation data. Reliable elevation data was available for Loch Garry and McCoy's Bridge, so these sites were retained in the analysis.
+
+The $\kappa$ values used in the model were determined through model selection, based on the expected response of each vegetation group to inundation duration (see section 4.2. below). We also expect that the total cover across strata can be greater than 100% FPC, as cover is estimated for each species individually and then summed to give total cover (this is not important for the presence-absence model, but would be necessary to consider if modelling cover data).
+
+```{r}
+#| label: prepare_data
+#| output: false
+#| echo: false
+
+# load data from folder - excel file:
+samples <- readRDS(file = "data/vegetation/groundlayer_samples.RData")
+veg_biota <- readRDS(file = "data/vegetation/groundlayer_biota.RData")
+veg_lookup <- readRDS(file = "data/vegetation/lifeform_lookup.RData")
+
+# 365 day model data compilation:
+# Species groups from past reports
+model_biota <- veg_biota[, which(names(veg_biota) %in% c("Alternanthera denticulata", "Persicaria prostrata", "Poa labillardierei"))]
+model_biota$ground_layer <- apply(veg_biota, 1, FUN = sum)
+model_biota$inundation_tolerant <- apply(veg_biota[, which(names(veg_biota) %in% veg_lookup$Trim_speciesName[veg_lookup$InundType == "InundationTolerant"])], 1, FUN = sum)
+model_biota$grass_species <- apply(veg_biota[, which(names(veg_biota) %in% veg_lookup$Trim_speciesName[veg_lookup$LifeForm == "Grasses"])], 1, FUN = sum)
+model_biota$juncus_species <- apply(veg_biota[, which(names(veg_biota) %in% veg_lookup$Trim_speciesName[veg_lookup$LifeForm == "Juncus"])], 1, FUN = sum)
+model_biota$sedge_species <- apply(veg_biota[, which(names(veg_biota) %in% veg_lookup$Trim_speciesName[veg_lookup$LifeForm == "Sedges"])], 1, FUN = sum)
+model_biota <- as.matrix(model_biota)
+mode(model_biota) <- "integer"
+
+### Assemble full 365 day stan data:
+# alpha values determined in 4.2.2
+
+alpha <- c(1, 2, 1, 2, 1, 1, 1, 2)
+sp_no <- 1:ncol(model_biota)
+
+# For random effects:
+site_no <- as.numeric(as.factor(samples$Site)) # Site number
+year_no <- as.numeric(as.factor(substr(samples$sampleDate, 1, 4))) # Year number
+zone_no <- as.numeric(as.factor(samples$Zone)) # zone group number
+# transect_T <- as.integer(gsub("[\\_a-zA-Z]*", "", veg_data$TransectID))
+
+# Break transect ID into components separated by "_", and keeping 2,3 and 4:
+transect_IDs <- strsplit(samples$SampleUnitID_BankZone, "_")
+transect_T <- sapply(transect_IDs, function(x) paste(x[2:4], collapse = "_")) # Transect ID as a string
+transect_no <- as.numeric(as.factor(transect_T)) # Transect number
+
+W <- samples$days_inund # Inundation period (days)
+W_cf <- samples$days_inund_eflow # Eflow inundation period (days)
+
+# Scale W:
+W_scale <- scale(W)
+W_cf_scale <- (W_cf - attr(W_scale, 'scaled:center'))/attr(W_scale, 'scaled:scale')
+
+# Quick fix for NAs in W = set NA in W_cf to equal W (i.e., assumed no contribution of e-flow)
+W_cf_scale[is.na(W_cf_scale)] <- W_scale[is.na(W_cf_scale)]
+
+# Create a list of env variables (probably not needed, but useful for debugging):
+veg_env <- list(W = W,
+                W_cf = W_cf,
+                alpha = alpha,
+                site = site_no, 
+                transect = transect_no, 
+                year = year_no,
+                zone = zone_no)
+
+saveRDS(veg_env, file = "data/veg_env.RData")
+
+# Model data files:
+
+model_biota_pa <- model_biota
+model_biota_pa[model_biota_pa > 1] <- 1
+
+veg_model_standata <- list(n_obs = nrow(model_biota),
+                     n_taxa = ncol(model_biota),
+                     n_site = max(site_no),
+                     n_transect = max(transect_no),
+                     n_year = max(year_no),
+                     n_zone = max(zone_no),
+                     W = as.numeric(W_scale),
+                     W_cf = as.numeric(W_cf_scale),
+                     alpha = alpha,
+                     site_no = site_no, 
+                     transect_no = transect_no, 
+                     year_no = year_no,
+                     zone_no = zone_no,
+                     sp_no = sp_no,
+                     ab = model_biota,
+                     pa = model_biota_pa)
+
+saveRDS(veg_model_standata, file = "data/veg_model_standata.RData")
+# saveRDS(veg_model_standata, file = paste0(mod_dir, "data/veg_model_standata.RData"))
+
+# IVT predictors
+IVT_i <- which(samples$Month %in% c("03","04"))
+
+samples_IVT <- samples[IVT_i, ]
+model_biota_IVT <- model_biota[IVT_i, ]
+model_biota_pa_IVT <- model_biota_pa[IVT_i, ]
+
+# For random effects:
+site_no_IVT <- as.numeric(as.factor(samples_IVT$Site)) # Site number
+year_no_IVT <- as.numeric(as.factor(substr(samples_IVT$sampleDate, 1, 4))) # Year number
+zone_no_IVT <- as.numeric(as.factor(samples_IVT$Zone)) # zone group number
+# transect_T <- as.integer(gsub("[\\_a-zA-Z]*", "", veg_data$TransectID))
+
+# Break transect ID into components separated by "_", and keeping 2,3 and 4:
+transect_IDs_IVT <- strsplit(samples_IVT$SampleUnitID_BankZone, "_")
+transect_T_IVT <- sapply(transect_IDs_IVT, function(x) paste(x[2:4], collapse = "_")) # Transect ID as a string
+transect_no_IVT <- as.numeric(as.factor(transect_T_IVT)) # Transect number
+
+W_IVT <- samples_IVT$days_inund_IVT # Inundation period (days)
+W_cf_IVT <- samples_IVT$days_inund_eflow_IVT # Eflow inundation period (days)
+
+# Scale W:
+W_IVT_scale <- scale(W_IVT)
+W_cf_IVT_scale <- (W_cf_IVT - attr(W_IVT_scale, 'scaled:center'))/attr(W_IVT_scale, 'scaled:scale')
+
+# Quick fix:
+W_cf_IVT_scale[is.na(W_cf_IVT_scale)] <- W_IVT_scale[is.na(W_cf_IVT_scale)]
+
+veg_IVT_env <- list(W = W_IVT,
+                W_cf = W_cf_IVT,
+                alpha = alpha,
+                site = site_no, 
+                transect = transect_no_IVT, 
+                year = year_no_IVT,
+                zone = zone_no_IVT)
+
+saveRDS(veg_IVT_env, file = "data/veg_IVT_env.RData")
+
+# Model data files:
+
+veg_model_IVT_standata <- list(n_obs = nrow(model_biota_IVT),
+                     n_taxa = ncol(model_biota),
+                     n_site = max(site_no_IVT),
+                     n_transect = max(transect_no_IVT),
+                     n_year = max(year_no_IVT),
+                     n_zone = max(zone_no_IVT),
+                     W = as.numeric(W_IVT_scale),
+                     W_cf = as.numeric(W_cf_IVT_scale),
+                     alpha = alpha,
+                     site_no = site_no_IVT, 
+                     transect_no = transect_no_IVT, 
+                     year_no = year_no_IVT,
+                     zone_no = zone_no_IVT,
+                     sp_no = sp_no,
+                     ab = model_biota_IVT,
+                     pa = model_biota_pa_IVT)
+
+saveRDS(veg_model_IVT_standata, file = "data/veg_model_IVT_standata.RData")
+
+### Winter period
+
+# For winter period, we will use the same data as the full model, but filter to only include months after august 
+
+# winter predictors
+winter_i <- which(samples$Month %in% c("09","10"))
+
+samples_winter <- samples[winter_i, ]
+model_biota_winter <- model_biota[winter_i, ]
+model_biota_pa_winter <- model_biota_pa[winter_i, ]
+
+# For random effects:
+site_no_winter <- as.numeric(as.factor(samples_winter$Site)) # Site number
+year_no_winter <- as.numeric(as.factor(substr(samples_winter$sampleDate, 1, 4))) # Year number
+zone_no_winter <- as.numeric(as.factor(samples_winter$Zone)) # zone group number
+# transect_T <- as.integer(gsub("[\\_a-zA-Z]*", "", veg_data$TransectID))
+
+# Break transect ID into components separated by "_", and keeping 2,3 and 4:
+transect_IDs_winter <- strsplit(samples_winter$SampleUnitID_BankZone, "_")
+transect_T_winter <- sapply(transect_IDs_winter, function(x) paste(x[2:4], collapse = "_")) # Transect ID as a string
+transect_no_winter <- as.numeric(as.factor(transect_T_winter)) # Transect number
+
+W_winter <- samples_winter$days_inund_winter # Inundation period (days)
+W_cf_winter <- samples_winter$days_inund_eflow_winter # Eflow inundation period (days)
+
+# Scale W:
+W_winter_scale <- scale(W_winter)
+W_cf_winter_scale <- (W_cf_winter - attr(W_winter_scale, 'scaled:center'))/attr(W_winter_scale, 'scaled:scale')
+
+# Fix NA:
+W_cf_winter_scale[is.na(W_cf_winter_scale)] <- W_winter_scale[is.na(W_cf_winter_scale)]
+
+veg_winter_env <- list(W = W_winter,
+                W_cf = W_cf_winter,
+                alpha = alpha,
+                site = site_no, 
+                transect = transect_no_winter, 
+                year = year_no_winter,
+                zone = zone_no_winter)
+
+saveRDS(veg_winter_env, file = "data/veg_winter_env.RData")
+
+# Model data files:
+
+veg_model_winter_standata <- list(n_obs = nrow(model_biota_winter),
+                     n_taxa = ncol(model_biota),
+                     n_site = max(site_no_winter),
+                     n_transect = max(transect_no_winter),
+                     n_year = max(year_no_winter),
+                     n_zone = max(zone_no_winter),
+                     W = as.numeric(W_winter_scale),
+                     W_cf = as.numeric(W_cf_winter_scale),
+                     alpha = alpha,
+                     site_no = site_no_winter, 
+                     transect_no = transect_no_winter, 
+                     year_no = year_no_winter,
+                     zone_no = zone_no_winter,
+                     sp_no = sp_no,
+                     ab = model_biota_winter,
+                     pa = model_biota_pa_winter)
+
+saveRDS(veg_model_winter_standata, file = "data/veg_model_winter_standata.RData")
+
+
+### Autumn period
+
+# For autumn period, we will use the same data as the full model, but filter to only include months after august 
+
+# autumn predictors
+autumn_i <- which(samples$Month %in% c("06","07"))
+
+samples_autumn <- samples[autumn_i, ]
+model_biota_autumn <- model_biota[autumn_i, ]
+model_biota_pa_autumn <- model_biota_pa[autumn_i, ]
+
+# For random effects:
+site_no_autumn <- as.numeric(as.factor(samples_autumn$Site)) # Site number
+year_no_autumn <- as.numeric(as.factor(substr(samples_autumn$sampleDate, 1, 4))) # Year number
+zone_no_autumn <- as.numeric(as.factor(samples_autumn$Zone)) # zone group number
+# transect_T <- as.integer(gsub("[\\_a-zA-Z]*", "", veg_data$TransectID))
+
+# Break transect ID into components separated by "_", and keeping 2,3 and 4:
+transect_IDs_autumn <- strsplit(samples_autumn$SampleUnitID_BankZone, "_")
+transect_T_autumn <- sapply(transect_IDs_autumn, function(x) paste(x[2:4], collapse = "_")) # Transect ID as a string
+transect_no_autumn <- as.numeric(as.factor(transect_T_autumn)) # Transect number
+
+W_autumn <- samples_autumn$days_inund_autumn # Inundation period (days)
+W_cf_autumn <- samples_autumn$days_inund_eflow_autumn # Eflow inundation period (days)
+
+# Scale W:
+W_autumn_scale <- scale(W_autumn)
+W_cf_autumn_scale <- (W_cf_autumn - attr(W_autumn_scale, 'scaled:center'))/attr(W_autumn_scale, 'scaled:scale')
+
+veg_autumn_env <- list(W = W_autumn,
+                W_cf = W_cf_autumn,
+                alpha = alpha,
+                site = site_no, 
+                transect = transect_no_autumn, 
+                year = year_no_autumn,
+                zone = zone_no_autumn)
+
+saveRDS(veg_autumn_env, file = "data/veg_autumn_env.RData")
+
+# Model data files:
+
+veg_model_autumn_standata <- list(n_obs = nrow(model_biota_autumn),
+                     n_taxa = ncol(model_biota),
+                     n_site = max(site_no_autumn),
+                     n_transect = max(transect_no_autumn),
+                     n_year = max(year_no_autumn),
+                     n_zone = max(zone_no_autumn),
+                     W = as.numeric(W_autumn_scale),
+                     W_cf = as.numeric(W_cf_autumn_scale),
+                     alpha = alpha,
+                     site_no = site_no_autumn, 
+                     transect_no = transect_no_autumn, 
+                     year_no = year_no_autumn,
+                     zone_no = zone_no_autumn,
+                     sp_no = sp_no,
+                     ab = model_biota_autumn,
+                     pa = model_biota_pa_autumn)
+
+saveRDS(veg_model_autumn_standata, file = "data/veg_model_autumn_standata.RData")
+
+
+```
+
+### 3.2. Sampling the model with Stan
+
+We assessed the stability and efficiency of each model by inspecting diagnostic outputs of the Stan sampler. Parameters were tuned to achieve the following conditions, based on recommendations by @vehtari2021:
+
+-   No incidence of divergent transitions
+
+-   All parameter $\hat{R}$ values within 0.99 \< $\hat{R}$ \< 1.01 (convergence implied at $\hat{R}$ = 1)
+
+-   All Bulk and Tail Effective Sample Sizes (ESS) \> 400 (100 per chain)
+
+-   EBFMI \> 0.3 for all chains (close to 1 is ideal)
+
+To meet the conditions listed above, we set all priors to a weakly-informative standard normal distribution ($Normal(0, 1)$), then iteratively adjusted the prior to allow greater exploration of the posterior if needed. Hierarchical priors were set to a weakly informative $Normal(0, 1)$ distribution with a hyperprior governing the location (i.e., mean) of the untransformed parameter. We also avoided thinning the posterior distribution as a means of controlling autocorrelation between chains [@link2012].
+
+#### 3.2.1. Sampling the model with Stan - full model
+
+The following code chunk runs the Stan model for the full vegetation dataset, using presence-absence data from the full year and inundation data from 365 days preceeding each observation.
+
+```{r}
+#| label: stan_sampling
+#| eval: false
+
+library(rstan)
+veg_standata <- readRDS(file = "data/veg_model_standata.Rdata")
+proj_seed <- 12345
+
+veg_standata$y <- veg_standata$pa # Use presence-absence data for the model
+
+# --- Run Stan model to get draws parameters
+# Call the rstan package
+rstan::rstan_options(auto_write = TRUE)
+options(mc.cores = parallel::detectCores())
+
+time_start <- Sys.time()
+veg_stanfit <- stan(file = "stancode/veg_multitaxon_pa.stan", # Stan code for occurrence model
+                data = veg_standata,
+                iter = 2000,
+                chains = 4, 
+                seed = proj_seed,
+                # control = list(adapt_delta = 0.9),
+                verbose = F) 
+
+# 4818.74 seconds (Total)
+
+draws <- rstan::extract(veg_stanfit, inc_warmup = FALSE) # Extract the draws parameters
+saveRDS(draws, "draws/veg_multitaxon_pa_draws.RData")
+  
+diag_veg <- as.data.frame(monitor(veg_stanfit, warmup = 0, print = FALSE))
+diag_veg_ESS <- diag_veg[c("mean", "sd", "2.5%", "97.5%", "n_eff", "Bulk_ESS", "Tail_ESS", "Rhat")]
+
+# --- Sampler convergence and efficiency diagnostics
+min(diag_veg$Bulk_ESS) # 697 - good enough for the report
+min(diag_veg$Tail_ESS) # 1263 - good!
+min(na.omit(diag_veg$n_eff))    # 686 - good!
+max(diag_veg$Rhat)     # 1.011549 - good enough for the report
+check_energy(veg_stanfit) # 1.025769 1.135716 1.042520 1.033267 All above 0.3 - good!
+
+time_end <- Sys.time() - time_start
+time_end # Time difference of 3.41022 hours
+# draws <- readRDS("draws/veg_multitaxon_pa_draws.RData")
+
+```
+
+#### 3.2.2. Sampling the model with Stan - IVT dataset
+
+The following code chunk runs the Stan model for the vegetation dataset across the IVT period only, using presence-absence observations from March and April and inundation data from January, February and March.
+
+```{r}
+#| label: stan_sampling_IVT
+#| eval: false
+
+### IVT dataset:
+veg_IVT_standata <- readRDS(file = "data/veg_model_IVT_standata.Rdata")
+proj_seed <- 12345
+
+veg_IVT_standata$y <- veg_IVT_standata$pa # Use presence-absence data for the model
+
+# --- Run Stan model to get draws parameters
+# Call the rstan package
+rstan::rstan_options(auto_write = TRUE)
+options(mc.cores = parallel::detectCores())
+
+time_start <- Sys.time()
+veg_IVT_stanfit <- stan(file = "stancode/veg_multitaxon_pa.stan", # Stan code for occurrence model
+                data = veg_IVT_standata,
+                iter = 2000,
+                chains = 4, 
+                seed = proj_seed,
+                verbose = F) 
+
+# 1379.94 seconds (Total)
+
+draws_IVT <- rstan::extract(veg_IVT_stanfit, inc_warmup = FALSE) # Extract the draws parameters
+saveRDS(draws_IVT, "draws/veg_IVT_multitaxon_pa_draws.RData")
+  
+diag_veg_IVT <- as.data.frame(monitor(veg_IVT_stanfit, warmup = 0, print = FALSE))
+diag_veg_IVT_ESS <- diag_veg_IVT[c("mean", "sd", "2.5%", "97.5%", "n_eff", "Bulk_ESS", "Tail_ESS", "Rhat")]
+
+# --- Sampler convergence and efficiency diagnostics
+min(diag_veg_IVT$Bulk_ESS) # 782 - good enough for the report
+min(diag_veg_IVT$Tail_ESS) # 1392 - good!
+min(na.omit(diag_veg_IVT$n_eff))    # 745 - good!
+max(diag_veg_IVT$Rhat)     # 1.011589 - good enough for the report
+check_energy(veg_IVT_stanfit) # 0.9840243 0.9963899 1.0047033 0.9330385 All above 0.3 - good!
+
+time_end <- Sys.time() - time_start
+time_end # Time difference of 33.16968 mins
+# draws <- readRDS("draws/veg_multitaxon_pa_draws.RData")
+
+
+
+```
+
+#### 3.2.3. Sampling the model with Stan - winter dataset
+
+The following code chunk runs the Stan model for the vegetation dataset across the winter period only, using presence-absence observations from September and October and inundation data from June, July and August.
+
+```{r}
+#| label: stan_sampling_winter
+#| eval: false
+
+### winter dataset:
+veg_winter_standata <- readRDS(file = "data/veg_model_winter_standata.Rdata")
+proj_seed <- 12345
+
+veg_winter_standata$y <- veg_winter_standata$pa # Use presence-absence data for the model
+
+# --- Run Stan model to get draws parameters
+# Call the rstan package
+rstan::rstan_options(auto_write = TRUE)
+options(mc.cores = parallel::detectCores())
+
+time_start <- Sys.time()
+veg_winter_stanfit <- stan(file = "stancode/veg_multitaxon_pa.stan", # Stan code for occurrence model
+                data = veg_winter_standata,
+                iter = 2000,
+                chains = 4, 
+                seed = proj_seed,
+                control = list(adapt_delta = 0.9),
+                verbose = F) 
+
+# 1379.94 seconds (Total)
+
+draws_winter <- rstan::extract(veg_winter_stanfit, inc_warmup = FALSE) # Extract the draws parameters
+saveRDS(draws_winter, "draws/veg_winter_multitaxon_pa_draws.RData")
+  
+diag_veg_winter <- as.data.frame(monitor(veg_winter_stanfit, warmup = 0, print = FALSE))
+diag_veg_winter_ESS <- diag_veg_winter[c("mean", "sd", "2.5%", "97.5%", "n_eff", "Bulk_ESS", "Tail_ESS", "Rhat")]
+
+# --- Sampler convergence and efficiency diagnostics
+min(diag_veg_winter$Bulk_ESS) # 1022 - good enough for the report
+min(diag_veg_winter$Tail_ESS) # 1363 - good!
+min(na.omit(diag_veg_winter$n_eff))    # 997 - good enough for the report
+max(diag_veg_winter$Rhat)     # 1.008889 - good!
+check_energy(veg_winter_stanfit) # 0.8389760 0.8131457 0.6662813 0.8968074 All above 0.3 - good!
+
+time_end <- Sys.time() - time_start
+time_end # Time difference of 22.67986 mins
+
+
+```
+
+## 4. Supplementary
+
+### 4.1. List of specified priors
+
+#### 4.1.1. Main (fixed) effects
+
+The model contains 2 main effects (flow effect, as $\beta_{1j}$; antecedent flow effect, as $\beta_{2j}$) that were drawn from site-level non-centered hyperpriors, as well as a global intercept ($\alpha$). The global hyperprior $\mu_Q$ modelled the mean effect shared between sites and flow effects, and $\sigma_Q$ modelled shared variance between sites and effects. Both effects were transformed from the latent effects $\eta_{1j}$ and $\eta_{2j}$:
+
+$$
+\begin{align}
+\beta_{0j} \sim Normal(0,1) \\
+\beta_{1j} \sim Normal(0,1) \\
+\beta_{2j} \sim Normal(0,1) \\
+\end{align}
+$$
+
+#### 4.1.2. Random effects
+
+The model contains four random effects accounting for methodological and temporal dependencies (site, bank zone, transect distance and survey year). The effect of site ($\alpha_{site[k,j]}$) was modelled as a hierarchical prior, with a global hyperdistribution ($\sigma_{site[k]}$) governing the variance between site-specific means ($\eta_{site[k,j]}$):
+
+$$
+\begin{align}
+\alpha_{site[k,j]} = \eta_{site[k,j]} * \sigma_{site[k]} \\
+\eta_{site[k,j]} \sim Normal(0, 1) \\
+\sigma_{site[k]} \sim Half Normal(0, 1)
+\end{align}
+$$
+
+The effect of bank zone was hierarchically modeled similarly to site, where the influence of each zone ($\alpha_{zone[k,j]}$) was modeled with a global variance hyperprior ($\sigma_{net[k]}$) between net-specific means for each taxon ($\eta_{zone[k,j]}$):
+
+$$
+\begin{align}
+\alpha_{zone[k,j]} = \mu_{zone[k,j]} + \eta_{net[k,j]} * \sigma_{net} \\
+\mu_{zone[k,j]} \sim Normal(0, 1) \\
+\eta_{zone[k,j]} \sim Normal(0, 1) \\
+\sigma_{zone[k]} \sim Half Normal(0, 1)
+\end{align}
+$$
+
+The effect of sampling year was specified as a random walk model, treating each subsequent year as a random step from the previous without bias [@codling2008]. Except for taxon group level indexes, the hierarchical specification of hyperpriors was otherwise similar to site and zone, with the overall effect of each year ($\alpha_{year[t]}$) modeled with a variance hyperprior ($\sigma_{year}$) and latent unpooled year effect ($\eta_{year[t]}$):
+
+$$
+\alpha_{year[t]} = \begin{cases}
+t = 1, & \eta_{year[t]} * \sigma_{year} \\
+t \ge 2, & \alpha_{year[t-1]} + \eta_{year[t]} * \sigma_{year}
+\end{cases} \\
+\eta_{year[t]} \sim Normal(0, 1) \\
+\sigma_{year} \sim Normal(0, 1)
+$$
+
+Similarly to sampling year, the effect of distance upstream was specified as a random walk model, with each transect distance step modeled as a random step from the previous. The hierarchical specification of hyperpriors was identical to year, i.e., transect distance effects ($\alpha_{transect[d]}$) modeled with a variance hyperprior ($\sigma_{transect}$) and latent unpooled effect ($\eta_{transect[d]}$):
+
+$$
+\alpha_{transect[d]} = \begin{cases}
+d = 1, & \eta_{transect[d]} * \sigma_{transect} \\
+d \ge 2, & \alpha_{transect[d-1]} + \eta_{transect[d]} * \sigma_{transect}
+\end{cases} \\
+\eta_{transect[d]} \sim Normal(0, 1) \\
+\sigma_{transect} \sim Normal(0, 1)
+$$
+
+#### 4.1.3. Uncorrelated error
+
+Statistical error not correlated with random effects was modeled for each observation $i$ and taxon group $j$, with no hierarchical structures implemented:
+
+$$
+\epsilon_{i,j} \sim Normal(0,1)
+$$
+
+### 4.2. Optimising $\kappa$ parameter for non-monotonic functions
+
+The shape of the non-monotonic curve in (equation 1) is defined by the value of $\kappa$. @mandel1981 describes a method for selecting an optimal $\kappa$ parameter (denoted by $\alpha$ in their work) by iterating through the expected domain {-2, 2}, implying that the value of $\kappa$ should be determined before model fitting. Their suggestion to method is not readily implemented for the current dataset due to two complications:
+
+1.  The numerous species in the study are likely to show a range of responses to the inundation period, indicating that $\kappa$ must be computed for each species.
+
+2.  The method described by @mandel1981 assumes high precision in the dataset, such as computed mathematical functions, and physical or chemical data derived from precision assays. The ecological data in this analysis likely doesn't have the same degree of precision that the author described.
+
+Therefore, I have used an alternative method to select the appropriate $\kappa$ parameter value. Firstly, I have defined the domain based on the expected behaviour of the function that (1) matches the ecological theory, and (2) is analytically sound (e.g., can be computed for the full range of predictor data, and does not return invalid NaNs or infinites). Our expected model should capture a realistic response to inundation periods
+
+#### 4.2.1. Identifying boundaries for $\beta_1$, $\beta_2$ and $\kappa$
+
+```{r}
+#| label: fig-sim_kappa
+#| echo: false
+#| fig-width: 8
+#| fig-height: 8
+#| fig-cap: "Simulated mu under differing scenarios of beta1, beta2 and kappa."
+
+ # simulating kappa parameter
+
+X <- seq(-1.96, 2, by = 0.04)
+#Q <- seq(0.1, 10, by = 0.1)
+alpha <- seq(0.1, 10, by = 0.1)
+
+z <- matrix(ncol = length(X), nrow = length(alpha), data = 0)
+
+for (i in 1:length(X)){
+  for (j in 1:length(alpha)){
+    z[j,i] <- ((X[i]^alpha[j] - 1)/alpha[j]) + ((X[i]^alpha[j] - 1)/alpha[j])^2
+  }
+}
+
+# alpha = 1, X = 2:
+# ((2^1 - 1)/1) + ((2^1 - 1)/1)^2
+
+# alpha = 0.5, X = 2:
+# ((1.5^9.5 - 1)/9.5) + ((1.5^9.5 - 1)/9.5)^2
+
+# Q_nm <- round(Q_nm, 3)
+
+colnames(z) <- paste0("X = ", X)
+rownames(z) <- paste0("a = ", alpha)
+
+# With specific inputs:
+
+fig_list <- list(int = c(1, 1, 1, 1, 1, 1, 1, 1),
+                 b1 = c(1, 1, 3, -1, -1, -1, -1, 1),
+                 b2 = c(-1, -1, 0, -1, -1, -1, -1, 1),
+                 a = c(1, 2, 3, 1, 2.9, -1, 1e-10, 1))
+
+# for testing alpha specifically:
+# fig_list <- list(int = c(1, 1, 1, 1, 1, 1, 1, 1),
+#                  b1 = c(1, 1, 1, 1, 1, 1, 1, 1),
+#                  b2 = c(-1, -1, -1, -1, -1, -1, -1, -1),
+#                  a = c(3, 1, -1, -3, -1.5, 1e-10, -1e-10, -0.5))
+
+# For testing betas specifically:
+# fig_list <- list(int = c(1, 1, 1, 1, 1, 1, 1, 1),
+#                  b1 = c(0, 0, 0, 1, 1, 1, -1, -1),
+#                  b2 = c(-1, 0, 1, -1, 0, 1, -1, 1),
+#                  a = c(3, 3, 3, 3, 3, 3, 3, 3))
+
+
+Y <- list()
+X <- seq(-2, 2, length.out = 100)
+
+for (i in 1:length(fig_list$int)){
+  int <- fig_list$int[i]
+  b1 <- fig_list$b1[i]
+  b2 <- fig_list$b2[i]
+  a <- fig_list$a[i]
+  X <- seq(-2, 2, length.out = 100)
+  Y[[i]] <- int + b1 * ((X^a - 1)/a) + b2 * ((X^a - 1)/a)^2
+}
+
+layout(matrix(c(1:length(Y)), ncol = 2, byrow = TRUE))
+for (i in 1:length(Y)){
+  plot(Y[[i]] ~ X, type = "l", xlab = "Inundation days (scaled)", ylab = "mu", main = paste0(LETTERS[i], ": b1 = ", fig_list$b1[i], 
+                                             ", b2 = ", fig_list$b2[i], 
+                                             ", alpha = ", fig_list$a[i]))
+}
+
+
+
+```
+
+Based on calculated $\mu$, I have identified the following domain restrictions for $\beta_1$, $\beta_2$ and $\kappa$:
+
+-   $\beta_1$: No grounds for restriction based on range -1 to 3 (e.g., A, B, C and D). Should follow standard Gaussian domain.
+
+-   $\beta_2$: Positive parameter inputs result in "U"-shaped curve (e.g., H). Should be constrained to negative values only (-inf \< $\beta_2$ \< 0).
+
+-   $\kappa$: Non-integer parameter inputs result in NaN values for $\mu$ when scaled inundation days is less than 0, so should be constrained to integers (e.g., E and G). Negative values result in highly-constrained $\mu$ peaks close to 0, which are not necessarily invalid but might result in strange model behaviour (e.g., F).
+
+#### 4.2.2. Optimising $\kappa$ for each species
+
+Secondly, to select species-specific $\kappa$ parameter values, I have run models with several input values for $\kappa$. I then performed a posterior-predictive check (PPC) for each of the eight taxon groups in each model, calculating root mean squared error (RMSE), presence detection accuracy and absence detection accuracy as endpoints. This method allowed me to select the $\kappa$ parameter value that maximised model performance for each species.
+
+```{r}
+#| label: veg_kappa_test
+#| eval: false
+
+veg_model_pa_standata <- readRDS(file = "data/veg_model_standata.RData")
+veg_model_pa_standata$y <- veg_model_pa_standata$pa # Use presence-absence data for the model
+
+# --- Run Stan model
+# Call the rstan package
+rstan_options(auto_write = TRUE)
+options(mc.cores = parallel::detectCores())
+n_iter <- 1000
+
+
+# --- alpha = 1
+veg_model_pa_standata$alpha <- rep(1, times = veg_model_pa_standata$n_taxa)
+veg_stanfit_a1 <- stan(file = "veg_multitaxon_pa.stan", # Stan model for Occurrence Model
+              data = veg_model_pa_standata, iter = n_iter, chains = 4, seed = proj_seed, verbose = F) 
+# 2000 iterations: 7322.06 seconds (~2 hours) w/ 8 species
+
+diag_a1 <- as.data.frame(monitor(veg_stanfit_a1, warmup = 0, print = FALSE))
+diag_ESS_a1 <- diag_a1[c("mean", "sd", "2.5%", "97.5%", "n_eff", "Bulk_ESS", "Tail_ESS", "Rhat")]
+
+c(min(diag_a1$Bulk_ESS), min(diag_a1$Tail_ESS), min(na.omit(diag_a1$n_eff))) #
+c(max(diag_a1$Rhat), min(diag_a1$Rhat)) #
+check_energy(veg_stanfit_a1) # 
+draws_a1 <- rstan::extract(veg_stanfit_a1, inc_warmup = FALSE) # Extract the draws parameters
+saveRDS(draws_a1, file = "veg_alpha_test/draws_a1.RData")
+
+
+# --- alpha = 2
+veg_model_pa_standata$alpha <- rep(2, times = veg_model_pa_standata$n_taxa)
+veg_stanfit_a2 <- stan(file = "veg_multitaxon_pa.stan", # Stan model for Occurrence Model
+              data = veg_model_pa_standata, iter = n_iter, chains = 4, seed = proj_seed, verbose = F) 
+# 1467 seconds (~25 mins) w/ 2 species
+
+diag_a2 <- as.data.frame(monitor(veg_stanfit_a2, warmup = 0, print = FALSE))
+diag_ESS_a2 <- diag_a2[c("mean", "sd", "2.5%", "97.5%", "n_eff", "Bulk_ESS", "Tail_ESS", "Rhat")]
+
+c(min(diag_a2$Bulk_ESS), min(diag_a2$Tail_ESS), min(na.omit(diag_a2$n_eff))) #
+c(max(diag_a2$Rhat), min(diag_a2$Rhat)) #
+check_energy(veg_stanfit_a2) # 
+draws_a2 <- rstan::extract(veg_stanfit_a2, inc_warmup = FALSE) # Extract the draws parameters
+saveRDS(draws_a2, file = "veg_alpha_test/draws_a2.RData")
+
+
+# --- alpha = 3
+veg_model_pa_standata$alpha <- rep(3, times = veg_model_pa_standata$n_taxa)
+veg_stanfit_a3 <- stan(file = "veg_multitaxon_pa.stan", # Stan model for Occurrence Model
+              data = veg_model_pa_standata, iter = n_iter, chains = 4, seed = proj_seed, verbose = F) 
+# 1467 seconds (~25 mins) w/ 2 species
+
+diag_a3 <- as.data.frame(monitor(veg_stanfit_a3, warmup = 0, print = FALSE))
+diag_ESS_a3 <- diag_a3[c("mean", "sd", "2.5%", "97.5%", "n_eff", "Bulk_ESS", "Tail_ESS", "Rhat")]
+
+c(min(diag_a3$Bulk_ESS), min(diag_a3$Tail_ESS), min(na.omit(diag_a3$n_eff))) #
+c(max(diag_a3$Rhat), min(diag_a3$Rhat)) #
+check_energy(veg_stanfit_a3) # 
+draws_a3 <- rstan::extract(veg_stanfit_a3, inc_warmup = FALSE) # Extract the draws parameters
+saveRDS(draws_a3, file = "veg_alpha_test/draws_a3.RData")
+
+
+# --- alpha = 4
+veg_model_pa_standata$alpha <- rep(4, times = veg_model_pa_standata$n_taxa)
+veg_stanfit_a4 <- stan(file = "veg_multitaxon_pa.stan", # Stan model for Occurrence Model
+              data = veg_model_pa_standata, iter = n_iter, chains = 4, seed = proj_seed, verbose = F) 
+# 1467 seconds (~25 mins) w/ 2 species
+
+diag_a4 <- as.data.frame(monitor(veg_stanfit_a4, warmup = 0, print = FALSE))
+diag_ESS_a4 <- diag_a4[c("mean", "sd", "2.5%", "97.5%", "n_eff", "Bulk_ESS", "Tail_ESS", "Rhat")]
+
+c(min(diag_a4$Bulk_ESS), min(diag_a4$Tail_ESS), min(na.omit(diag_a4$n_eff))) #
+c(max(diag_a4$Rhat), min(diag_a4$Rhat)) #
+check_energy(veg_stanfit_a4) # 
+draws_a4 <- rstan::extract(veg_stanfit_a4, inc_warmup = FALSE) # Extract the draws parameters
+saveRDS(draws_a4, file = "veg_alpha_test/draws_a4.RData")
+
+
+# --- alpha = 5
+veg_model_pa_standata$alpha <- rep(5, times = veg_model_pa_standata$n_taxa)
+veg_stanfit_a5 <- stan(file = "veg_multitaxon_pa.stan", # Stan model for Occurrence Model
+              data = veg_model_pa_standata, 
+              init = 0,
+              iter = n_iter, chains = 4, seed = proj_seed, verbose = F) 
+# 1467 seconds (~25 mins) w/ 2 species
+
+diag_a5 <- as.data.frame(monitor(veg_stanfit_a5, warmup = 0, print = FALSE))
+diag_ESS_a5 <- diag_a5[c("mean", "sd", "2.5%", "97.5%", "n_eff", "Bulk_ESS", "Tail_ESS", "Rhat")]
+
+c(min(diag_a5$Bulk_ESS), min(diag_a5$Tail_ESS), min(na.omit(diag_a5$n_eff))) #
+c(max(diag_a5$Rhat), min(diag_a5$Rhat)) #
+check_energy(veg_stanfit_a5) # 
+draws_a5 <- rstan::extract(veg_stanfit_a5, inc_warmup = FALSE) # Extract the draws parameters
+saveRDS(draws_a5, file = "veg_alpha_test/draws_a5.RData")
+
+
+# --- get y_pred and mu from each
+ypred_list <- list(a1 = as.array(draws_a1$y_pred),
+                   a2 = as.array(draws_a2$y_pred),
+                   a3 = as.array(draws_a3$y_pred),
+                   a4 = as.array(draws_a4$y_pred),
+                   a5 = as.array(draws_a5$y_pred))
+
+mu_list <- list(a1 = as.array(draws_a1$mu),
+                a2 = as.array(draws_a2$mu),
+                a3 = as.array(draws_a3$mu),
+                a4 = as.array(draws_a4$mu),
+                a5 = as.array(draws_a5$mu))
+
+true_y <- veg_model_pa_standata$y
+
+saveRDS(ypred_list, "draws/veg_alpha_test/ypred_list.RData")
+saveRDS(mu_list, "draws/veg_alpha_test/mu_list.RData")
+saveRDS(true_y, "draws/veg_alpha_test/true_y.RData")
+
+```
+
+```{r}
+#| label: kappa_test_AUC
+#| eval: false
+
+# -- read derived y_pred and mu from alpha 1-5:
+ypred_list <- readRDS("draws/veg_alpha_test/ypred_list.RData")
+mu_list <- readRDS("draws/veg_alpha_test/mu_list.RData")
+true_y <- readRDS("draws/veg_alpha_test/true_y.RData")
+
+empty_rows <- numeric(length(mu_list))
+
+AUC_table <- as.data.frame(matrix(data = NA, nrow = 5, ncol = ncol(veg_model_pa_standata$y) + 1))
+names(AUC_table) <- c("alpha", colnames(veg_model_pa_standata$y))
+AUC_table$alpha <- c(1:5)
+
+for (a in 1:length(mu_list)){
+#  y_pred <- ypred_list[[a]]
+  mu <- mu_list[[a]]
+  mean_mu <- plogis(apply(mu, c(2, 3), mean))
+  
+  # Calculate AUC for species s
+  for (s in 1:ncol(true_y)){
+    roc_obj <- roc(true_y[, s], mean_mu[,s])
+    AUC_table[a,s+1] <- auc(roc_obj)
+  }
+}
+
+
+# Not a great deal of difference between AUC in each case
+
+s_alpha <- numeric(ncol(true_y))
+for (s in 2:ncol(AUC_table)){
+  s_alpha[s-1] <- AUC_table$alpha[which(AUC_table[,s] == max(AUC_table[,s]))]
+}
+
+# with 365 day period:
+# 5 1 1 5 3 5 5 1
+
+# with 250 period:
+# 3 5 5 2 5 4 5 1
+
+```
+
+```{r}
+#| label: tbl-alpha_test_ppc
+#| warning: false
+#| eval: false
+#| tbl-cap: "Presence and absence detection accuracy for each taxon group, derived from Stan models fitted with kappa input parameters ranging from 1 to 5. Boldfaced values indicate the maximum detection rate for either presences or absences in each taxon group."
+
+# -- read derived y_pred and mu from alpha 1-5:
+ypred_list <- readRDS("draws/veg_alpha_test/ypred_list.RData")
+mu_list <- readRDS("draws/veg_alpha_test/mu_list.RData")
+true_y <- readRDS("draws/veg_alpha_test/true_y.RData")
+
+# create useful and common names between dataframes:
+sp_names <- gsub("_", " ", colnames(true_y)) # remove underscore
+sp_names <- paste0(toupper(substr(sp_names, 1, 1)), substr(sp_names, 2, nchar(sp_names))) # Correct case
+
+# Posterior predictive check
+
+mu <- simplify2array(mu_list)
+y_pred <- simplify2array(ypred_list)
+y_pred_means <- apply(y_pred, c(2, 3, 4), mean)
+
+rmse <- matrix(ncol = ncol(true_y), nrow = 5, data = NA)
+colnames(rmse) <- colnames(true_y)
+
+for (a in 1:5){
+  rmse[a,] <- as.vector(sqrt(colMeans((true_y - y_pred_means[,,a])^2)))
+}
+
+rmse_alpha <- numeric(ncol(true_y))
+for (s in 1:ncol(rmse)){
+  rmse_alpha[s] <- which(rmse[,s] == min(rmse[,s]))
+}
+
+det_array_pre <- array(data = 0, dim = dim(y_pred)[2:4])
+det_array_abs <- array(data = 0, dim = dim(y_pred)[2:4])
+
+for (a in 1:dim(y_pred)[4]){
+  for (s in 1:dim(y_pred)[3]){
+    for (i in 1:dim(y_pred)[2]){
+      det_array_pre[i,s,a] <- sum(y_pred[,i,s,a] == 1 & true_y[i,s] == 1)/length(y_pred[,i,s,a])
+      det_array_abs[i,s,a] <- sum(y_pred[,i,s,a] == 0 & true_y[i,s] == 0)/length(y_pred[,i,s,a])
+    }
+  }
+}
+
+det_all <- list()
+
+for (s in 1:dim(y_pred)[3]){
+  det_alpha <- list()
+  for (a in 1:dim(y_pred)[4]){
+    det_alpha[[a]] <- data.frame(detection = c(rep("P_TRUE", times = sum(true_y[,s] == 1)),
+                                               rep("A_TRUE", times = sum(true_y[,s] == 0))),
+                      value = c(det_array_pre[as.vector(true_y[,s]) == 1,s,a], 
+                                det_array_abs[as.vector(true_y[,s]) == 0,s,a]),
+                      alpha = a)
+    
+  }
+  det_all[[s]] <- do.call("rbind", det_alpha)
+}
+
+det_pre_df <- matrix(ncol = ncol(true_y), nrow = 5, data = NA)
+colnames(det_pre_df) <- colnames(true_y)
+
+det_abs_df <- matrix(ncol = ncol(true_y), nrow = 5, data = NA)
+colnames(det_abs_df) <- colnames(true_y)
+
+for (s in 1:length(det_all)){
+  pre_i <- which(det_all[[s]]$detection == "P_TRUE")
+  abs_i <- which(det_all[[s]]$detection == "A_TRUE")
+  det_pre_df[,s] <- aggregate(det_all[[s]]$value[pre_i], by = list(det_all[[s]]$alpha[pre_i]), FUN = median)$x
+  det_abs_df[,s] <- aggregate(det_all[[s]]$value[abs_i], by = list(det_all[[s]]$alpha[abs_i]), FUN = median)$x  
+}
+
+pre_alpha <- numeric(ncol(true_y))
+abs_alpha <- numeric(ncol(true_y))
+for (s in 1:ncol(det_pre_df)){
+  pre_alpha[s] <- which(det_pre_df[,s] == max(det_pre_df[,s]))
+  
+  abs_alpha[s] <- which(det_abs_df[,s] == max(det_abs_df[,s]))
+}
+
+pre_max <- apply(det_pre_df, 2, FUN = max)
+abs_max <- apply(det_abs_df, 2, FUN = max)
+
+# s_alpha # 
+# rmse_alpha # 1 5 1 1 1 1 1 1
+# pre_alpha # 1 2 1 1 1 1 1 1
+# abs_alpha # 1 3 1 3 1 1 1 3
+
+# 1 2 1 2 1 1 1 2
+
+rownames(det_pre_df) <- 1:5
+
+table_df <- data.frame(kappa = c(1:5, 1:5),
+                       Detection = c(rep("Presence", times = 5),
+                                     rep("Absence", times = 5)))
+
+det_rbind <- rbind(det_pre_df, det_abs_df)
+colnames(det_rbind) <- sp_names
+det_rbind <- round(det_rbind, digits = 3)
+det_table_df <- cbind(table_df, det_rbind)
+
+ft <- table_for_word(det_table_df)
+for (i in 3:ncol(det_table_df)){
+  ft <- flextable::bold(ft, j = i, i = which.max(det_table_df[c(1:5),i]))
+  ft <- flextable::bold(ft, j = i, i = which.max(det_table_df[c(6:10),i])+5)
+}
+
+ft <- set_caption(ft, caption = paste0("Table 1: Presence and absence detection accuracy for each taxon group, derived from Stan models fitted with kappa input parameters ranging from 1 to 5. Boldfaced values indicate the maximum detection rate for either presences or absences in each taxon group."), word_stylename = "Table Caption")         
+
+ft
+
+```
+
+Most taxon groups showed the highest prediction accuracy for presences and absences when $\kappa = 1$. *Persicaria prostrata* presences were predicted better when $\kappa = 2$, and absences for both *P. prostrata* and Sedge species were predicted more accurately when $\kappa = 3$. In these taxon groups, differences in detection accuracies were very small, indicating that selection of $\kappa$ is not likely to influence model outcomes for these groups. @mandel1981 recommends a domain of $\kappa$ within $\{-2 < \kappa < 2\}$, and because there was no strong evidence that $\kappa$ values exceeding this would strongly improve prediction, I have chosen to truncate $\kappa$ values *P. prostrata* and Sedge species to 2, and set $\kappa = 1$ in all other taxon groups, for model data inputs.
+
+## 5. References
