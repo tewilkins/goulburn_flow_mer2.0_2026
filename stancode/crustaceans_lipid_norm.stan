@@ -19,7 +19,7 @@ parameters {
   // Site-specific parameters:
   real beta_I; // Coefficient for impact group
   real beta_A; // Coefficient for after impact
-  vector[n_site] beta_baci; // Coefficient for BACI interaction
+  real beta_baci; // Coefficient for BACI interaction
   
   // Random effects of site
   // real mu_site; // Mean site effect
@@ -35,7 +35,7 @@ parameters {
 transformed parameters {
   // Transform raw parameters to actual coefficients
   vector[n_site] a_site = a_site_scale * a_site_raw;
-  vector[n_year] a_year = mu_year + a_year_scale * a_year_raw;
+  vector[n_year] a_year = a_year_scale * a_year_raw;
   
   // likelihood mu:
   vector[n_obs] mu; 
@@ -45,7 +45,7 @@ transformed parameters {
     mu[i] = alpha 
             + beta_I * I[i] 
             + beta_A * A[i] 
-            + beta_baci[site_no[i]] * I[i] * A[i] 
+            + beta_baci * I[i] * A[i] 
             + a_site[site_no[i]]
             + a_year[year_no[i]];
     p[i] = inv_logit(mu[i]); // Transform to probability scale for beta distribution
@@ -62,11 +62,10 @@ model {
   // Random effects:
   // mu_site ~ std_normal();
   a_site_raw ~ std_normal();
-  a_site_scale ~ normal(0, 0.5);
+  a_site_scale ~ student_t(3, 0, 1);
   
-  mu_year ~ std_normal();
   a_year_raw ~ std_normal();
-  a_year_scale ~ normal(0, 0.5);
+  a_year_scale ~ student_t(3, 0, 1);
   
   // Standard deviation
   phi ~ gamma(2,0.1);;

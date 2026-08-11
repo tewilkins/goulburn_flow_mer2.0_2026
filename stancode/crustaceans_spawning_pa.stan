@@ -18,13 +18,13 @@ data {
 
 parameters {
   // Global parameters:
-  real alpha; // Global intercept
-  vector[n_obs] epsilon; // Observation-level error
+  // real alpha; // Global intercept
+  // vector[n_obs] epsilon; // Observation-level error
   
   // Fixed-effects parameters:
   vector[n_taxa] beta_I; // Coefficient for impact
-  matrix[n_taxa, n_site] beta_A; // Coefficient for after impact
-  matrix[n_taxa, n_site] beta_baci; // Coefficient for BACI interaction
+  vector[n_taxa] beta_A; // Coefficient for after impact
+  vector[n_taxa] beta_baci; // Coefficient for BACI interaction
   
   // Random effects:
   real mu_taxon; // Mean species effect
@@ -53,41 +53,41 @@ transformed parameters {
   
   // Calculate linear predictor
   for (i in 1:n_obs) {
-    mu[i] = alpha
-            + beta_I[taxon_no[i]] * I[i] 
-            + beta_A[taxon_no[i], site_no[i]] * A[i] 
-            + beta_baci[taxon_no[i], site_no[i]] * I[i] * A[i]
-            + a_site[site_no[i]]
-            + a_year[year_no[i]]
-            + a_taxon[taxon_no[i]]
-            + epsilon[i];
+    mu[i] = // alpha + 
+            beta_I[taxon_no[i]] * I[i] +
+            beta_A[taxon_no[i]] * A[i] +
+            beta_baci[taxon_no[i]] * I[i] * A[i] +
+            a_site[site_no[i]] +
+            a_year[year_no[i]] +
+            a_taxon[taxon_no[i]];
+            // + epsilon[i];
   }
 }
 
 model {
   // Fixed effect priors
-  alpha ~ std_normal();
+  // alpha ~ std_normal();
   beta_I ~ std_normal();
-  to_vector(beta_A) ~ std_normal();
-  to_vector(beta_baci) ~ std_normal();
+  beta_A ~ std_normal();
+  beta_baci ~ std_normal();
   
   // Random effect priors
   // mu_site ~ std_normal();
   a_site_raw ~ std_normal();
-  a_site_scale ~ normal(0, 0.5);
+  a_site_scale ~ student_t(3, 0, 1);
   
   // mu_year ~ std_normal();
   a_year_raw ~ std_normal();
-  a_year_scale ~ normal(0, 0.5);
+  a_year_scale ~ student_t(3, 0, 1);
   
   mu_taxon ~ std_normal();
   a_taxon_raw ~ std_normal();
-  taxon_scale ~ normal(0, 0.5);
+  taxon_scale ~ student_t(3, 0, 1);
   
   // Residual error
   // epsilon_raw ~ std_normal();
   // epsilon_scale ~ normal(0, 0.5);
-  epsilon ~ normal(0, 0.25);
+  // epsilon ~ normal(0, 0.25);
   
   // Likelihood
   for (i in 1:n_obs) {

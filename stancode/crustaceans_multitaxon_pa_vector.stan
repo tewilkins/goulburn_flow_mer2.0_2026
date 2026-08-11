@@ -70,15 +70,15 @@ model {
   // Random effects:
   mu_site ~ std_normal();
   a_site_raw ~ std_normal();
-  a_site_scale ~ normal(1, 0.25);
+  a_site_scale ~ student_t(3, 0, 1);
   
   mu_year ~ std_normal();
   a_year_raw ~ std_normal();
-  a_year_scale ~ normal(1, 0.25);
+  a_year_scale ~ student_t(3, 0, 1);
   
   mu_taxon ~ std_normal();
   a_taxon_raw ~ std_normal();
-  a_taxon_scale ~ normal(1, 0.25);
+  a_taxon_scale ~ student_t(3, 0, 1);
   
   // Likelihood
   for (i in 1:n_obs) {

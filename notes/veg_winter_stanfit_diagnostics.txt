@@ -1,0 +1,10 @@
+Number of parameters: 48873
+Number of iterations: 500
+Number of warmup iterations: 250
+Divergent Transitions: 0
+Minimum Bulk_ESS: 176 (sigma_zone[3])
+Minimum Tail_ESS: 200 (sigma_zone[4])
+Minimum n_eff: 144 (a_species_raw[7])
+Max Rhat: 1.03162621288496 (a_species_raw[7])
+EBFMI: 0.787, 0.834, 0.806, 0.747
+Time taken: 0.38 hours

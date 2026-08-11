@@ -10,7 +10,7 @@ editor: visual
 link-citations: true
 citecolor: default
 csl: csiro.csl
-bibliography: references.bib
+bibliography: ../references.bib
 ---
 
 ```{r}
@@ -30,25 +30,6 @@ load_packages(c("tidyverse", "rstan", "ggplot2"))
 proj_seed <- 56024
 set.seed(proj_seed)
 
-load_veg_draws <- function(period = "all"){
-  if (period == "all"){
-    if (!exists("veg_pa_draws")){
-      veg_pa_draws <- readRDS("draws/veg_multitaxon_pa_draws.RData")
-      assign("veg_pa_draws", veg_pa_draws, envir = .GlobalEnv)
-    }
-    if (!exists("veg_IVT_pa_draws")){
-      veg_IVT_pa_draws <- readRDS("draws/veg_IVT_multitaxon_pa_draws.RData")
-      assign("veg_IVT_pa_draws", veg_IVT_pa_draws, envir = .GlobalEnv)
-    }
-    if (!exists("veg_winter_pa_draws")){
-      veg_winter_pa_draws <- readRDS("draws/veg_winter_multitaxon_pa_draws.RData")
-      assign("veg_winter_pa_draws", veg_winter_pa_draws, envir = .GlobalEnv)
-    }
-  } else {
-    stop("Period must be one of 'all', 'IVT', or 'winter'")
-  }
-}
-
 load_veg_draws()
 
 ```
@@ -57,7 +38,15 @@ load_veg_draws()
 
 This document details the analysis of riparian groundlayer vegetation in the Goulburn River, spanning years from 2014 to 2026. For this analysis, we are interested in predicting the effects of inundation period on the occurrences and abundances of vegetation.
 
-To assess the effect of inundation period on vegetation occurrence, we fitted models to inundation during three target periods (1) The full year, taking total inundation from the preceding 365 days to each survey; (2) The peak growth period, taking total inundation from the preceding December, January and February that includes regulated Inter-Valley Transfer (IVT) flows and non-regulated flows, to predict occurrence in March and April (henceforth referred as "IVT period"); (3) the dormancy period, taking inundation from the preceding June, July and August (the winter period) to predict occurrence in September and October (henceforth referred as "winter period"), and (4) the pre-dormancy period, taking inundation from the preceding March, April and May (autumn period) to predict occurrence in June and July.
+To assess the effect of inundation period on vegetation occurrence, we fitted species occurrence models to inundation period within four target periods:
+
+\(1\) The full year, taking total inundation from the preceding 365 days to each survey;
+
+\(2\) The peak growth period, taking total inundation from the preceding December, January and February that includes regulated Inter-Valley Transfer (IVT) flows and non-regulated flows, to predict occurrence in March and April (henceforth referred as "IVT and summer period");
+
+\(3\) The winter flow period, taking inundation from June, July and August (the winter period) to predict occurrence in March and April (henceforth referred as "winter period");
+
+\(4\) The autumn pulse period, taking inundation from the preceding March, April and May (autumn period) to predict occurrence in March and April.
 
 We specified hierarchical mixed-effects Bernoulli models for presence-absences within each vegetation group (all ground layer, inundation tolerant, grass species, sedge species, Juncus species), and target species (*Alternanthera denticulata*, *Persicaria prostrata* and *Poa labillardierei*), developed within the Bayesian framework of Stan [@gelman2015; @carpenter2017]. Using these methods, we have addressed the following questions relating to groundlayer in study sites across the Goulburn River and Northern Victorian Territories:
 
@@ -65,27 +54,29 @@ We specified hierarchical mixed-effects Bernoulli models for presence-absences w
 
 2.  Does the occurrence of vegetation groups vary across bank zones?
 
-3.  How does annual inundation, IVT innundation, Winter inundation and Autumn inundation affect the occurrence of vegetation groups?
+3.  How does the number of days inundated during a period (annual, IVT, Winter and Autumn) influence the occurrence of vegetation groups?
 
-Sections 1 and 2 of this document should be useful for preparing the chapter in the annual scientific report. Later sections provide greater technical details of the modelling and are not suitable for the general report.
+Sections 1 and 2 of this document should be useful for preparing the chapter in the annual scientific report. Later sections provide greater technical details of the modelling and are not suitable for the general report, but will be useful for posterity (such as supporting material for publications and future data managers).
 
 ### 1.1. Model overview
 
 Inundation was treated as present if the measured water elevation (m_AHD) at the time of survey exceeded the ground level elevation by at least 25 cm. For each of the preceding days in the target period, if inundation was present, then that day was counted towards the total inundation period (days) prior to the survey date.
 
-Vegetation data were collected from three sites along the Goulburn River (Loch Garry, McCoy's Bridge and Darcy's Track), with surveys conducted in years from 2014 to 2024. At each site, vegetation was surveyed at 3-5 transects, with 5-10 quadrats surveyed at each transect. Each quadrat was assigned to one of four bank zones (1a, 1b, 2, 3 or 4), representing increasing distance from the river channel. Vegetation presence-absence data were recorded for each quadrat for all ground layer species, as well as for specific vegetation groups (inundation tolerant species, grass species, sedge species and Juncus species) and target species (*Alternanthera denticulata*, *Persicaria prostrata* and *Poa labillardierei*). *For this analysis, we omitted data from Darcy's Track due to issues with elevation at the site, and omitted surveys from 2014 and 2015 due to unequal sampling effort between bank zones at each sampling point.*
+Vegetation data were collected from three sites along the Goulburn River (Loch Garry, McCoy's Bridge and Darcy's Track), with surveys conducted in years from 2014 to 2026. At each site, vegetation was surveyed at 3-5 transects, with 5-10 quadrats surveyed at each transect. Each quadrat was assigned to one of four bank zones (1a, 1b, 2, 3 or 4), associated with flow bands at each channel. Vegetation presence-absence data were recorded for each quadrat for all ground layer species, as well as for specific vegetation groups (inundation tolerant species, grass species, sedge species and Juncus species) and target species (*Alternanthera denticulata*, *Persicaria prostrata* and *Poa labillardierei*). *For this analysis, we omitted data from Darcy's Track due to issues with elevation at the site, ~~and omitted surveys from 2014 and 2015 due to unequal sampling effort between bank zones at each sampling point.~~*
 
 Vegetation presence-absence data were modelled as a function of inundation period (days), with random effects specified for each bank zone, transect number, year of survey, and site. The model was adapted from previous year's reports (e.g., @webb), which was specified as a hierarchical model for predicting occurrence or abundance from each taxon group $j$ and observation $i$, for a given sampling year $m$. For presence-absences, likelihood was expressed as a logit-transformed linear predictor ($\mu_{i,j}$), composed of fixed and random effects:
 
 $$
-y_{ij} \sim Bernoulli(\mu_{ij})
-$$
+y_{ij} \sim Bernoulli(\mu_{i,j})
+$$ {#eq-bern}
 
 $$
 logit(\mu_{i,j}) = \beta_{0j} + \beta_{1j} * \frac{W_i^{\kappa_j} - 1}{\kappa_j} + \beta_{2j} * \frac{W_i^{\kappa_j} - 1}{\kappa_j}^2 + \alpha_{site[k,j]} + \alpha_{zone[m,j]} + \alpha_{year[t]} + \alpha_{transect[d]}
-$$
+$$ {#eq-lp}
 
-In [@eq-lp], $\beta_{0j}$ represents a taxon-specific intercept, and regression slopes $\beta_{1j}$ and $\beta_{2j}$ imply taxon-specific coefficients fitted to a non-monotonic function. $\kappa_j$ represents an integer governing the shape of the non-monotonic function [@mandel1981]. Random effects were specified for each bank zone $m$ (represented by $\alpha_{zone[m,j]}$) within each each site $k$ (represented by $\alpha_{site[k,j]}$), as well as random walk models for surveys conducted on year $t$ (represented by $\alpha_{year[t]}$) and distance from downstream point$^\dagger$ $d$ (represented by $\alpha_{transect[d]}$.
+In [@eq-lp], $\beta_{0j}$ represents a taxon-specific intercept, and regression slopes $\beta_{1j}$ and $\beta_{2j}$ imply taxon-specific coefficients fitted to a non-monotonic function. $\kappa_j$ represents an integer governing the shape of the non-monotonic function [@mandel1981]. The first coefficient relates to the linear influence of inundation period, where the coefficient is positively correlated with inundation period. The second coefficient relates to the modal response of the vegetation group to inundation period, where a negative coefficient indicates a concave (inverted U-shaped) response of vegetation occurrence to inundation period.
+
+Random effects were specified for each bank zone $m$ (represented by $\alpha_{zone[m,j]}$) within each each site $k$ (represented by $\alpha_{site[k,j]}$), which were permitted to vary by taxonomic group and target species $j$. Random effects were also specified for the effect of surveys conducted on year $t$ (represented by $\alpha_{year[t]}$) and distance from downstream point$^\dagger$ $d$ (represented by $\alpha_{transect[d]}$.
 
 ## 2. Results and graphical outputs
 
@@ -252,7 +243,8 @@ for(i in 1:length(vars)){
   
   # Set xlim to cover both sets of quantiles
   plot(c(seti_IVT$low,seti_IVT$high),rep(iorder,2),type = 'n', axes = FALSE, ylab = "",
-       xlab="", ylim = c(0.5, nrow(seti)+1))
+       xlab="", ylim = c(0.5, nrow(seti)+1), 
+       xlim = c(min(c(seti_IVT$low, seti$low, seti_winter$low)), max(c(seti_IVT$high, seti$high, seti_winter$high))))
   
   if (i == 3){
     abline(v = 0.5, lty = 3)
@@ -306,11 +298,11 @@ The following figure shows the estimated effects of bank zone on the occurrence 
 
 #### 2.2.1. Overview of bank zone trends
 
-There was overall little variation between each of the modelled inundation periods (full year, IVT and winter) in the effects of bank zone on vegetation group occurrence [@fig-bank_zone_resp]. Ground layer was not strongly affected by bank zone, with effect sizes including 0 within a 95% BCI across all zones in all inundation periods. Inundation tolerant species were more likely to occur in lower bank zones (1a and 1b) than higher bank zones (3 and 4), with effect sizes for zones 1a and 1b being positive and effect sizes for zones 3 and 4 being negative, across all inundation periods.
+There was overall little variation between each of the modelled inundation periods (full year, IVT and winter) in the effects of bank zone on vegetation group occurrence [@fig-bank_zone_resp]. Total ground layer was not strongly influenced by bank zone, with posterior estimates for regression coefficients including 0 within a 95% BCI across all zones in all inundation periods. Inundation tolerant species were more likely to occur in lower bank zones (1a and 1b) than higher bank zones (3 and 4), with effect sizes for zones 1a and 1b being positive and effect sizes for zones 3 and 4 being negative, across the full year and IVT inundation periods.
 
-Grass species were more likely to occur in the highest bank zones (4) than other bank zones. Juncus species were less likely to occur in Zone 1a during the IVT period, and Zone 4 during the full 365 day period. Sedge species were more likely to occur in Zone 1a during the full year and IVT periods, and less likely to occur in Zone 4 across all inundation periods.
+Grass species were more likely to occur in the highest bank zones (4) than other bank zones, and were negatively associated with Zone 1a during yearly and IVT inundation only. Juncus species were less likely to occur in Zone 1a during the IVT period, and Zone 4 during the full 365 day period. Sedge species were more likely to occur in Zone 1a during the full year and IVT periods, and less likely to occur in Zone 4 across all inundation periods.
 
-The effect of bank zone did not strongly influence the occurrence of *Alternanthera denticulata* in any inundation period (all 95% BCI include 0). *Persicaria prostrata* was more likely to occur in middle bank zones (2 and 3) than Zone 4, or lower zones (1a and 1b). *Poa labillardierei* was more likely to occur in Zone 4 than lower bank zones (1a and 1b), with effect sizes for zone 4 being positive, and zone 1b being strongly negative, across all inundation periods.
+The effect of bank zone did not strongly influence the occurrence of *Alternanthera denticulata* in any inundation period (all 95% BCI include 0). *Persicaria prostrata* was more likely to occur in middle bank zones (2 and 3) than Zone 4 or lower zones (1a and 1b). *Poa labillardierei* was more likely to occur in Zones 3 and 4 than lower bank zones (1a and 1b), with effect sizes for zone 4 being positive, and zone 1b being strongly negative, across yearly and IVT periods.
 
 ```{r}
 #| label: fig-bank_zone_resp
@@ -328,6 +320,10 @@ veg_env <- readRDS("data/veg_env.RData")
 
 ### read in draws:
 load_veg_draws()
+
+# create useful and common names between dataframes:
+sp_names <- gsub("_", " ", colnames(veg_model_standata$pa)) # remove underscore
+sp_names <- paste0(toupper(substr(sp_names, 1, 1)), substr(sp_names, 2, nchar(sp_names))) # Correct case
 
 # create empty lists to hold quantile data:
 Z_quants <- array(data = NA, dim = c(8, 3, 5, 3))
@@ -413,11 +409,11 @@ The following figure shows the predicted occurrence of vegetation groups across 
 
 #### 2.3.1. Overview of occurrence trends
 
-We predict ground layer species to be present when exposed to 0 to 250 days inundation (all probabilities near 1). Inundation tolerant species were also predicted to be present from 0 to 250 days prior inundation, with a slight peak in occurrence with an inundation period of 125 days.
+We predict with very high certainty that ground layer species will occur when exposed to any inundation between 0 to 250 days prior (all probabilities near 1). Inundation tolerant species were also predicted to be present from 0 to 250 days prior inundation (all mean probabilities \> 0.5), peaking at an inundation period of 125 days.
 
 Grass species were slightly negatively correlated with inundation period, with no strong peak in occurrence after initial inundation. Juncus species were also slightly negatively correlated with inundation period, with a slight plateau in occurrence up to an inundation period of around 50 days. Sedge species were predicted to be present from 0 to 250 days prior inundation, with a slight peak in occurrence at an inundation period of around 80 days.
 
-*Alternanthera denticulata* was predicted to be positively correlated with inundation below 150 days, where occurrence probability peaked and dropped slightly thereafter towards 250 days. *Persicaria prostrata* was predicted to be slightly positively correlated with inundation over the full 250 day period, though there was high uncertainty in occurrence predicted for this species. *Poa labillardierei* was predicted to be negatively correlated with inundation period, with a high probability of occurrence at low inundation periods (0-20 days) and a very low probability of occurrence at high inundation periods (150-250 days).
+*Alternanthera denticulata* was predicted to be positively correlated with inundation below 150 days, where occurrence probability peaked and dropped slightly thereafter towards 250 days. *Persicaria prostrata* was weakly negatively correlated with inundation over the full 250 day period, though there was high uncertainty in occurrence predicted for this species. *Poa labillardierei* was predicted to be negatively correlated with inundation period, with a low probability of occurrence from 0-20 days prior inundation, and a very low probability of occurrence at high inundation periods (150-250 days).
 
 ```{r}
 #| label: fig-occurrence_365
@@ -482,11 +478,11 @@ The following figure ([@fig-occurrence_IVT]) shows the predicted occurrence of v
 
 #### 2.4.1. Overview of IVT and winter occurrence trends
 
-Ground layer was predicted to be present if exposed to 0-90 days of inundation in the IVT or winter period ([@fig-occurrence_IVT], panel A; all probabilities near 1), though there was uncertainty predicted in both IVT and winter predictions after 45 days. Inundation tolerant species were also predicted to be present from 0 to 90 days prior inundation, with a slight peak in occurrence with an inundation period of around 40 days during the IVT period, and a more gradual increase in occurrence during the winter period ([@fig-occurrence_IVT], B).
+Ground layer was predicted to be almost certainly present (probability of occurrence \> 0.95) if exposed to 0-82 days of inundation in the IVT period, and 0-90 days of inundation in the winter period ([@fig-occurrence_IVT], panel A), though there was increasing uncertainty predicted in both IVT and winter predictions after approximately 60 days. Inundation tolerant species were also predicted to be present from 0 to 90 days prior inundation, with a peak in occurrence with an inundation period of around 40 days during the IVT period, and an overall increase in occurrence with increasing inundation days during the winter period ([@fig-occurrence_IVT], B).
 
-Grass species were slightly negatively correlated with inundation period during both the IVT and winter periods, with no strong peak in occurrence after initial inundation ([@fig-occurrence_IVT], C). Juncus species were also slightly negatively correlated with inundation period during both the IVT and winter periods, with a slight plateau in occurrence up to an inundation period of around 20 days during the IVT period, and a more gradual decrease in occurrence during the winter period ([@fig-occurrence_IVT], D).
+Grass species were slightly negatively correlated with inundation period during both the IVT and winter periods, with no strong peak in occurrence after initial inundation ([@fig-occurrence_IVT], C). Juncus species were strongly negatively associated with inundation period during the IVT period, and slightly negatively correlated with days inundated during the winter period ([@fig-occurrence_IVT], D).
 
-Sedge species were predicted to have no positive or negative response to inundation up to approximately 45 days, with a slight peak in occurrence at an inundation period of around 75 days during the winter period, and a more gradual dencrease in occurrence during the IVT period ([@fig-occurrence_IVT], E).
+Sedge species were predicted to have no positive or negative response to inundation up to approximately 45 days, with a slight peak in occurrence at an inundation period of around 75 days during the winter period, and a sharp decrease in occurrence during the IVT period ([@fig-occurrence_IVT], E).
 
 *Alternanthera denticulata* was predicted to have a strong modal response to inundation that differed between the IVT and winter flow periods. In the IVT period, occurrence probability peaked at around 25 days and dropped slightly thereafter towards 90 days, while in the winter period occurrence probability peaked at around 50 days and dropped slightly thereafter towards 90 days([@fig-occurrence_IVT], F).
 
@@ -501,9 +497,8 @@ Sedge species were predicted to have no positive or negative response to inundat
 #| fig-height: 8
 #| fig-cap: "Predicted occurrence of vegetation groups across inundation periods up to 90 days, based on observations fitted to the summer period (green with solid line) and winter period (grey with dashed line). Shaded areas represent 95% Bayesian Credible Intervals (BCI). Lines represent median predicted occurrence."
 
-if (!exists("veg_quantiles_df")){
-  source("code/compile_veg_quantiles.R")
-}
+
+source("code/compile_veg_quantiles.R")
 set_colours(alpha = 0.5)
 
 lo <- layout(matrix(c(9,1,2,
@@ -521,6 +516,7 @@ par(mar = c(2.5, 2.5, 1.5, 0.5))
 for (j in 1:max(veg_quantiles_df$sp_no)){
   resp_year_IVT <- veg_quantiles_df[veg_quantiles_df$sp_no == j & veg_quantiles_df$period == "IVT",]
   resp_year_winter <- veg_quantiles_df[veg_quantiles_df$sp_no == j & veg_quantiles_df$period == "winter",]
+  resp_year_autumn <- veg_quantiles_df[veg_quantiles_df$sp_no == j & veg_quantiles_df$period == "autumn",]
 
   # IVT period (90 days):
   plot(resp_year_IVT$inund_days, 
@@ -541,6 +537,15 @@ for (j in 1:max(veg_quantiles_df$sp_no)){
   lines(resp_year_winter$inund_days, resp_year_winter$med, lty = 3, lwd = 1.5)
   
   title(main = paste0(LETTERS[j], ": ", unique(resp_year_IVT$sp_name)), adj = 0)
+  
+  # Plot Autumn as second background:
+  polygon(c(resp_year_autumn$inund_days, rev(resp_year_autumn$inund_days)), 
+          c(resp_year_autumn$lower, rev(resp_year_autumn$upper)), 
+          col=col10, border=NA)
+  lines(resp_year_autumn$inund_days, resp_year_autumn$med, lty = 2, lwd = 1.5)
+  
+  title(main = paste0(LETTERS[j], ": ", unique(resp_year_IVT$sp_name)), adj = 0)
+  
   ## legend
   if (j == 1){
     legend("bottomleft", legend = c("Summer period", "Winter period"), lty = c(1,3), lwd = 1.5,
@@ -563,6 +568,8 @@ title(xlab = "Number of days inundated", line = -1, cex.lab = 1.5)
 
 Ground layer was summarised as percentage foliage projected cover (%FPC) at each sample point, calculated as the sum of cover values for all ground layer species at that sample. The following figure shows the mean (+/- standard error) %FPC of ground layer vegetation at McCoys Bridge and Loch Garry at each survey averaged across all replicates within each bank zone.
 
+Change to landscape:
+
 ```{r}
 #| label: fig-groundlayer_cover
 #| fig-width: 8
@@ -575,6 +582,11 @@ Ground layer was summarised as percentage foliage projected cover (%FPC) at each
 # load data from folder - excel file:
 samples <- readRDS(file = "data/vegetation/groundlayer_samples.RData")
 veg_biota <- readRDS(file = "data/vegetation/groundlayer_biota.RData")
+reduced_transects <- 
+
+
+# Check that colnames in veg_biota match samples$SampleUnitID_BankZone:
+# samples$SampleUnitID_BankZone[!samples$SampleUnitID_BankZone == rownames(veg_biota)] # 0 - all good!
 
 # Get total foliage cover at each sample:
 veg_biota_FPC <- rowSums(veg_biota)
@@ -645,11 +657,11 @@ for (z in 1:n_zone){
   
   # Plot space for each zone:
   plot(zone_data$mean ~ as.Date(paste0(zone_data$date_month, "-15")), 
-       ylim = c(r_min, r_max), xlim = c(as.Date("2017-01-01"), as.Date("2025-07-01")),
+       ylim = c(0, r_max), xlim = c(as.Date("2017-01-01"), as.Date("2026-07-01")),
        type = "n", xlab = "", ylab = "", yaxt = "n", xaxt = "n")
-  axis(1, at = seq(from = as.Date("2017-01-01"), to = as.Date("2025-07-01"), by = "1 year"),
-       labels = format(seq(from = as.Date("2017-01-01"), to = as.Date("2025-07-01"), by = "1 year"), "%b\n%Y"))
-  axis(2, at = seq(r_min, r_max, by = round(((r_max - r_min)/10)/4)*10))
+  axis(1, at = seq(from = as.Date("2017-01-01"), to = as.Date("2026-07-01"), by = "1 year"),
+       labels = format(seq(from = as.Date("2017-01-01"), to = as.Date("2026-07-01"), by = "1 year"), "%b\n%Y"))
+  axis(2, at = seq(0, r_max, by = round(((r_max - r_min)/10)/4)*10))
   box(bty = "l")
   
   # Create a horizontal line at 100:
@@ -761,10 +773,10 @@ veg_lookup <- readRDS(file = "data/vegetation/lifeform_lookup.RData")
 # Species groups from past reports
 model_biota <- veg_biota[, which(names(veg_biota) %in% c("Alternanthera denticulata", "Persicaria prostrata", "Poa labillardierei"))]
 model_biota$ground_layer <- apply(veg_biota, 1, FUN = sum)
-model_biota$inundation_tolerant <- apply(veg_biota[, which(names(veg_biota) %in% veg_lookup$Trim_speciesName[veg_lookup$InundType == "InundationTolerant"])], 1, FUN = sum)
-model_biota$grass_species <- apply(veg_biota[, which(names(veg_biota) %in% veg_lookup$Trim_speciesName[veg_lookup$LifeForm == "Grasses"])], 1, FUN = sum)
-model_biota$juncus_species <- apply(veg_biota[, which(names(veg_biota) %in% veg_lookup$Trim_speciesName[veg_lookup$LifeForm == "Juncus"])], 1, FUN = sum)
-model_biota$sedge_species <- apply(veg_biota[, which(names(veg_biota) %in% veg_lookup$Trim_speciesName[veg_lookup$LifeForm == "Sedges"])], 1, FUN = sum)
+model_biota$inundation_tolerant <- apply(veg_biota[, which(names(veg_biota) %in% veg_lookup$SpeciesName[veg_lookup$InundType == "InundationTolerant"])], 1, FUN = sum)
+model_biota$grass_species <- apply(veg_biota[, which(names(veg_biota) %in% veg_lookup$SpeciesName[veg_lookup$LifeForm == "Grasses"])], 1, FUN = sum)
+model_biota$juncus_species <- apply(veg_biota[, which(names(veg_biota) %in% veg_lookup$SpeciesName[veg_lookup$LifeForm == "Juncus"])], 1, FUN = sum)
+model_biota$sedge_species <- apply(veg_biota[, which(names(veg_biota) %in% veg_lookup$SpeciesName[veg_lookup$LifeForm == "Sedges"])], 1, FUN = sum)
 model_biota <- as.matrix(model_biota)
 mode(model_biota) <- "integer"
 
@@ -832,7 +844,9 @@ saveRDS(veg_model_standata, file = "data/veg_model_standata.RData")
 # saveRDS(veg_model_standata, file = paste0(mod_dir, "data/veg_model_standata.RData"))
 
 # IVT predictors
-IVT_i <- which(samples$Month %in% c("03","04"))
+target_months <- c("03","04")
+
+IVT_i <- which(samples$Month %in% target_months)
 
 samples_IVT <- samples[IVT_i, ]
 model_biota_IVT <- model_biota[IVT_i, ]
@@ -895,7 +909,7 @@ saveRDS(veg_model_IVT_standata, file = "data/veg_model_IVT_standata.RData")
 # For winter period, we will use the same data as the full model, but filter to only include months after august 
 
 # winter predictors
-winter_i <- which(samples$Month %in% c("09","10"))
+winter_i <- which(samples$Month %in% target_months)
 
 samples_winter <- samples[winter_i, ]
 model_biota_winter <- model_biota[winter_i, ]
@@ -959,7 +973,7 @@ saveRDS(veg_model_winter_standata, file = "data/veg_model_winter_standata.RData"
 # For autumn period, we will use the same data as the full model, but filter to only include months after august 
 
 # autumn predictors
-autumn_i <- which(samples$Month %in% c("06","07"))
+autumn_i <- which(samples$Month %in% target_months)
 
 samples_autumn <- samples[autumn_i, ]
 model_biota_autumn <- model_biota[autumn_i, ]
@@ -1207,45 +1221,14 @@ $$
 \end{align}
 $$
 
-The effect of bank zone was hierarchically modeled similarly to site, where the influence of each zone ($\alpha_{zone[k,j]}$) was modeled with a global variance hyperprior ($\sigma_{net[k]}$) between net-specific means for each taxon ($\eta_{zone[k,j]}$):
+The effect of bank zone was hierarchically modeled similarly to site, where the influence of each zone ($\alpha_{zone[k,j]}$) was modeled with a global variance hyperprior ($\sigma_{zone[k]}$) between zone-specific means for each taxon ($\eta_{zone[k,j]}$):
 
 $$
 \begin{align}
-\alpha_{zone[k,j]} = \mu_{zone[k,j]} + \eta_{net[k,j]} * \sigma_{net} \\
-\mu_{zone[k,j]} \sim Normal(0, 1) \\
+\alpha_{zone[k,j]} = \eta_{zone[k,j]} * \sigma_{zone} \\
 \eta_{zone[k,j]} \sim Normal(0, 1) \\
 \sigma_{zone[k]} \sim Half Normal(0, 1)
 \end{align}
-$$
-
-The effect of sampling year was specified as a random walk model, treating each subsequent year as a random step from the previous without bias [@codling2008]. Except for taxon group level indexes, the hierarchical specification of hyperpriors was otherwise similar to site and zone, with the overall effect of each year ($\alpha_{year[t]}$) modeled with a variance hyperprior ($\sigma_{year}$) and latent unpooled year effect ($\eta_{year[t]}$):
-
-$$
-\alpha_{year[t]} = \begin{cases}
-t = 1, & \eta_{year[t]} * \sigma_{year} \\
-t \ge 2, & \alpha_{year[t-1]} + \eta_{year[t]} * \sigma_{year}
-\end{cases} \\
-\eta_{year[t]} \sim Normal(0, 1) \\
-\sigma_{year} \sim Normal(0, 1)
-$$
-
-Similarly to sampling year, the effect of distance upstream was specified as a random walk model, with each transect distance step modeled as a random step from the previous. The hierarchical specification of hyperpriors was identical to year, i.e., transect distance effects ($\alpha_{transect[d]}$) modeled with a variance hyperprior ($\sigma_{transect}$) and latent unpooled effect ($\eta_{transect[d]}$):
-
-$$
-\alpha_{transect[d]} = \begin{cases}
-d = 1, & \eta_{transect[d]} * \sigma_{transect} \\
-d \ge 2, & \alpha_{transect[d-1]} + \eta_{transect[d]} * \sigma_{transect}
-\end{cases} \\
-\eta_{transect[d]} \sim Normal(0, 1) \\
-\sigma_{transect} \sim Normal(0, 1)
-$$
-
-#### 4.1.3. Uncorrelated error
-
-Statistical error not correlated with random effects was modeled for each observation $i$ and taxon group $j$, with no hierarchical structures implemented:
-
-$$
-\epsilon_{i,j} \sim Normal(0,1)
 $$
 
 ### 4.2. Optimising $\kappa$ parameter for non-monotonic functions
@@ -1294,10 +1277,10 @@ rownames(z) <- paste0("a = ", alpha)
 
 # With specific inputs:
 
-fig_list <- list(int = c(1, 1, 1, 1, 1, 1, 1, 1),
-                 b1 = c(1, 1, 3, -1, -1, -1, -1, 1),
-                 b2 = c(-1, -1, 0, -1, -1, -1, -1, 1),
-                 a = c(1, 2, 3, 1, 2.9, -1, 1e-10, 1))
+# fig_list <- list(int = c(1, 1, 1, 1, 1, 1, 1, 1),
+#                  b1 = c(1, 1, 3, -1, -1, -1, -1, 1),
+#                  b2 = c(-1, -1, 0, -1, -1, -1, -1, 1),
+#                  a = c(1, 2, 3, 1, 2.9, -1, 1e-10, 1))
 
 # for testing alpha specifically:
 # fig_list <- list(int = c(1, 1, 1, 1, 1, 1, 1, 1),
@@ -1306,10 +1289,10 @@ fig_list <- list(int = c(1, 1, 1, 1, 1, 1, 1, 1),
 #                  a = c(3, 1, -1, -3, -1.5, 1e-10, -1e-10, -0.5))
 
 # For testing betas specifically:
-# fig_list <- list(int = c(1, 1, 1, 1, 1, 1, 1, 1),
-#                  b1 = c(0, 0, 0, 1, 1, 1, -1, -1),
-#                  b2 = c(-1, 0, 1, -1, 0, 1, -1, 1),
-#                  a = c(3, 3, 3, 3, 3, 3, 3, 3))
+fig_list <- list(int = rep(1, times = 8),
+                 b1 = c(-5, -1, -0.5, 0, 1, 2, 3, 5),
+                 b2 = rep(-1, times = 8),
+                 a = rep(3, times = 8))
 
 
 Y <- list()
@@ -1622,5 +1605,45 @@ ft
 ```
 
 Most taxon groups showed the highest prediction accuracy for presences and absences when $\kappa = 1$. *Persicaria prostrata* presences were predicted better when $\kappa = 2$, and absences for both *P. prostrata* and Sedge species were predicted more accurately when $\kappa = 3$. In these taxon groups, differences in detection accuracies were very small, indicating that selection of $\kappa$ is not likely to influence model outcomes for these groups. @mandel1981 recommends a domain of $\kappa$ within $\{-2 < \kappa < 2\}$, and because there was no strong evidence that $\kappa$ values exceeding this would strongly improve prediction, I have chosen to truncate $\kappa$ values *P. prostrata* and Sedge species to 2, and set $\kappa = 1$ in all other taxon groups, for model data inputs.
+
+### 4.3. Old model priors
+
+I have removed some of the more complex prior specifications used in previous years' models as they either did not add any improvements to the model.
+
+#### 4.3.1. Random-walk models
+
+Random walk models are commonly used to reduce bias associated with resampling the same location
+
+The effect of sampling year was specified as a random walk model, treating each subsequent year as a random step from the previous without bias [@codling2008]. Except for taxon group level indexes, the hierarchical specification of hyperpriors was otherwise similar to site and zone, with the overall effect of each year ($\alpha_{year[t]}$) modeled with a variance hyperprior ($\sigma_{year}$) and latent unpooled year effect ($\eta_{year[t]}$):
+
+$$
+\alpha_{year[t]} = \begin{cases}
+t = 1, & \eta_{year[t]} * \sigma_{year} \\
+t \ge 2, & \alpha_{year[t-1]} + \eta_{year[t]} * \sigma_{year}
+\end{cases} \\
+\eta_{year[t]} \sim Normal(0, 1) \\
+\sigma_{year} \sim Normal(0, 1)
+$$
+
+Similarly to sampling year, the effect of distance upstream was specified as a random walk model, with each transect distance step modeled as a random step from the previous. The hierarchical specification of hyperpriors was identical to year, i.e., transect distance effects ($\alpha_{transect[d]}$) modeled with a variance hyperprior ($\sigma_{transect}$) and latent unpooled effect ($\eta_{transect[d]}$):
+
+$$
+\alpha_{transect[d]} = \begin{cases}
+d = 1, & \eta_{transect[d]} * \sigma_{transect} \\
+d \ge 2, & \alpha_{transect[d-1]} + \eta_{transect[d]} * \sigma_{transect}
+\end{cases} \\
+\eta_{transect[d]} \sim Normal(0, 1) \\
+\sigma_{transect} \sim Normal(0, 1)
+$$
+
+#### 4.1.3. Uncorrelated error
+
+Statistical error not correlated with random effects was modeled for each observation $i$ and taxon group $j$, with no hierarchical structures implemented:
+
+$$
+\epsilon_{i,j} \sim Normal(0,1)
+$$
+
+### 
 
 ## 5. References

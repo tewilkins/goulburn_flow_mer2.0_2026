@@ -19,7 +19,7 @@ parameters {
   // Occurrence model
   //-----------------------
 
-  real alpha_occ; // Global intercept for occurrence model
+  // real alpha_occ; // Global intercept for occurrence model
 
   vector[n_taxa] betaI_occ;    // Taxon-level I coefficients for occurrence model
   vector[n_taxa] betaA_occ;    // Taxon-level A coefficients for occurrence model
@@ -30,8 +30,6 @@ parameters {
   vector[n_year] year_occ_raw;  // Unpooled year-level random effects for occurrence model
 
   real mu_taxon_occ; // Mean of taxon-level random effects for occurrence model
-  real mu_site_occ;  // Mean of site-level random effects for occurrence model
-  real mu_year_occ;  // Mean of year-level random effects for occurrence model
 
   real<lower=0> sigma_taxon_occ;
   real<lower=0> sigma_site_occ;
@@ -41,7 +39,7 @@ parameters {
   // Biomass model
   //-----------------------
 
-  real alpha_bio;
+  // real alpha_bio;
 
   vector[n_taxa] betaI_bio;
   vector[n_taxa] betaA_bio;
@@ -52,8 +50,6 @@ parameters {
   vector[n_year] year_bio_raw;
 
   real mu_taxon_bio;
-  real mu_site_bio;
-  real mu_year_bio;
 
   real<lower=0> sigma_taxon_bio;
   real<lower=0> sigma_site_bio;
@@ -65,13 +61,13 @@ parameters {
 transformed parameters {
   // Occurrence random effect parameters
   vector[n_taxa] taxon_occ = mu_taxon_occ + sigma_taxon_occ * taxon_occ_raw;
-  vector[n_site] site_occ = mu_site_occ + sigma_site_occ * site_occ_raw;
-  vector[n_year] year_occ = mu_year_occ + sigma_year_occ * year_occ_raw;
+  vector[n_site] site_occ = sigma_site_occ * site_occ_raw;
+  vector[n_year] year_occ = sigma_year_occ * year_occ_raw;
 
   // Biomass random effect parameters
   vector[n_taxa] taxon_bio = mu_taxon_bio + sigma_taxon_bio * taxon_bio_raw;
-  vector[n_site] site_bio = mu_site_bio + sigma_site_bio * site_bio_raw;
-  vector[n_year] year_bio = mu_year_bio + sigma_year_bio * year_bio_raw;
+  vector[n_site] site_bio = sigma_site_bio * site_bio_raw;
+  vector[n_year] year_bio = sigma_year_bio * year_bio_raw;
 
   // Latent linear predictors
   vector[n_obs] eta_occ;
@@ -82,7 +78,7 @@ transformed parameters {
 
       // Occurrence estimates
       eta_occ[i] =
-          alpha_occ
+          // alpha_occ
         + betaI_occ[taxon_no[i]] * I[i]
         + betaA_occ[taxon_no[i]] * A[i]
         + betaBACI_occ[taxon_no[i]] * I[i] * A[i]
@@ -92,7 +88,7 @@ transformed parameters {
 
       // Biomass estimates
       eta_bio[i] =
-          alpha_bio
+          // alpha_bio
         + betaI_bio[taxon_no[i]] * I[i]
         + betaA_bio[taxon_no[i]] * A[i]
         + betaBACI_bio[taxon_no[i]] * I[i] * A[i]
@@ -109,8 +105,8 @@ model {
   //------------------
   
   // Global intercepts
-  alpha_occ ~ std_normal();
-  alpha_bio ~ std_normal();
+  // alpha_occ ~ std_normal();
+  // alpha_bio ~ std_normal();
 
   // Taxon-level coefficients
   //
@@ -138,24 +134,19 @@ model {
 
   // Occurrence random effect standard deviation priors
   mu_taxon_occ ~ std_normal();
-  mu_site_occ ~ std_normal();
-  mu_year_occ ~ std_normal();
 
   // Biomass random effect standard deviation priors
   mu_taxon_bio ~ std_normal();
-  mu_site_bio ~ std_normal();
-  mu_year_bio ~ std_normal();
-
   
-  sigma_taxon_occ ~ normal(0, 0.5);
-  sigma_site_occ ~ normal(0, 0.5);
-  sigma_year_occ ~ normal(0, 0.5);
+  sigma_taxon_occ ~ student_t(3, 0, 1);
+  sigma_site_occ ~ student_t(3, 0, 1);
+  sigma_year_occ ~ student_t(3, 0, 1);
 
-  sigma_taxon_bio ~ normal(0, 0.5);
-  sigma_site_bio ~ normal(0, 0.5);
-  sigma_year_bio ~ normal(0, 0.5);
+  sigma_taxon_bio ~ student_t(3, 0, 1);
+  sigma_site_bio ~ student_t(3, 0, 1);
+  sigma_year_bio ~ student_t(3, 0, 1);
 
-  sigma ~ std_normal();
+  sigma ~ student_t(3, 0, 1);
 
   //------------------
   // Likelihood for hurdle model

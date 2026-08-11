@@ -421,6 +421,12 @@ write.csv(catches_perch_cod, file = "data/fish_catches_all_years_perch_and_cod.c
 
 The vegetation dataset covers samples taken from 2014 to 2026, with the most recent dataset being the 2026 dataset. The vegetation data is stored in an excel workbook with multiple sheets, but the main sheet of interest is `#ALL_DATA_2014-26`. The following code chunk imports the vegetation data and filters it to only include groundlayer samples.
 
+Notes - expectation for the IVT and winter models - should they use the same sampling period? No samples are taken in winter, so the winter model will have to use a different sampling period. The IVT model will use the same sampling period as the other vegetation models.
+
+Autumn pulse - how to choose an endpoint? 
+
+
+
 ```{r}
 #| label: vegetation_assembly
 #| warning: false
@@ -435,6 +441,7 @@ source("code/functions.R")
 # Superceded by Y7 dataset - thanks to Dr. Kay Morris for providing detailed curation of the vegetation data.
 vegetation_wb <- rio::import_list(paste0(veg_Y7_wd, "GOULB_VEG_ALL_2014-26_UoM_sent_11June2026.xlsx"))
 veg_all_years <- vegetation_wb$`#ALL_DATA_2014-26`
+veg_reduced_transects <- vegetation_wb$ReducedSetofTransects
 
 # Only interested in groundlayer
 groundlayer_all_years <- veg_all_years[veg_all_years$Stratum == "Groundlayer",]
@@ -549,6 +556,19 @@ nrow(groundlayer_env) == nrow(groundlayer_ct) # FALSE
 
 nrow(groundlayer_env[which(!groundlayer_env$SampleUnitID_BankZone %in% rownames(groundlayer_ct)),]) # 0 rows - nothing missing
 groundlayer_env <- groundlayer_env[match(rownames(groundlayer_ct), groundlayer_env$SampleUnitID_BankZone),] # Match rows to ct object
+
+# Get Transect ID from SampleUnitID_BankZone (drop SampleX_ and _DX_X, where X is a number):
+groundlayer_env$TransectID <- gsub("Sample[0-9]+_", "", groundlayer_env$SampleUnitID_BankZone) # Remove SampleX_ from SampleUnitID_BankZone
+groundlayer_env$TransectID <- gsub("_D[0-9]+_[0-9]+", "", groundlayer_env$TransectID) # Remove _DX_X from SampleUnitID_BankZone
+# Remove last letter if the transect ID has a letter at the end:
+groundlayer_env$TransectID <- gsub("([A-Za-z])$", "", groundlayer_env$TransectID) # Remove last letter if the transect ID has a letter at the end
+
+groundlayer_env$SampleUnitID <- gsub("_[0-9]+", "", groundlayer_env$SampleUnitID_BankZone) # Remove _DX_X from SampleUnitID_BankZone
+groundlayer_env$SampleUnitID <- gsub("([A-Za-z])$", "", groundlayer_env$SampleUnitID) # Remove last letter if the transect ID has a letter at the end
+
+# Add reduced transect list:
+which(!groundlayer_env$SampleUnitID %in% veg_reduced_transects$SampleUnitID)
+groundlayer_env$reduced_transects <- veg_reduced_transects$TransectsfromTrip30[match(groundlayer_env$SampleUnitID, veg_reduced_transects$SampleUnitID)]
 
 ```
 
@@ -765,14 +785,56 @@ period_df <- data.frame(survey_ID = c("V6_V7", "V7_V8",
 csv_files <- list()
 
 # All files should be in .csv format, so we can use list.files to find them.
+csv_files_y7 <- list.files(path = bank_Y7_wd, pattern = "\\.csv$", recursive = TRUE, full.names = TRUE) # 24
 csv_files_y6 <- list.files(path = bank_Y6_wd, pattern = "\\.csv$", recursive = TRUE, full.names = TRUE) # 24
 csv_files_y5 <- list.files(path = bank_Y5_wd, pattern = "\\.csv$", recursive = TRUE, full.names = TRUE) # 37
 csv_files_y4 <- list.files(path = bank_Y4_wd, pattern = "\\.csv$", recursive = TRUE, full.names = TRUE) # 17
 csv_files_y3 <- list.files(path = bank_Y3_wd, pattern = "\\.csv$", recursive = TRUE, full.names = TRUE) # 28
 
-##############################
-### Handling Y6 data first ###
-##############################
+########################
+### Handling Y7 data ###
+########################
+
+# Y7 dates:
+# Feb2026 to Apr2026
+# Sep2025 to Oct2025
+# Oct2025 to Feb2026
+# 
+
+# retrieve regex information from Y6 filenames:
+# First, find filenames in csv_files_y6 with both Sep2024 and Nov2024 somewhere in the filename:
+V20_V21_files <- grep("Sep2025.*Oct2025", csv_files_y7, value = TRUE)
+V21_V22_files <- grep("Oct2025.*Feb2026", csv_files_y7, value = TRUE)
+V22_V23_files <- grep("Feb2026.*Apr2026", csv_files_y7, value = TRUE)
+
+# Import each survey period's data
+V20_V21_csv_list <- lapply(V20_V21_files, read.csv)
+V21_V22_csv_list <- lapply(V21_V22_files, read.csv)
+V22_V23_csv_list <- lapply(V22_V23_files, read.csv)
+
+# Add a column to each dataframe indicating the survey period
+for (i in 1:length(V20_V21_csv_list)) {V20_V21_csv_list[[i]]$survey_ID <- "V20_V21"}
+for (i in 1:length(V21_V22_csv_list)) {V21_V22_csv_list[[i]]$survey_ID <- "V21_V22"}
+for (i in 1:length(V22_V23_csv_list)) {V22_V23_csv_list[[i]]$survey_ID <- "V22_V23"}
+
+# Combine all lists into one list
+y7_bank_condition_list <- c(V20_V21_csv_list, V21_V22_csv_list, V22_V23_csv_list)
+y7_filenames <- c(V20_V21_files, V21_V22_files, V22_V23_files)
+
+# Add site and date information to each dataframe
+for (i in 1:length(y7_bank_condition_list)) {
+  y7_bank_condition_list[[i]]$site <- unique(strsplit(basename(y7_bank_condition_list[[i]]$SamplePointName), "_"))[[1]][1] # First part of filename before underscore
+  y7_bank_condition_list[[i]]$site_ID <- c("DT", "LG", "MC", "YB")[match(y7_bank_condition_list[[i]]$site, c("DarcysTrack", "LochGarry", "McCoysBridge", "Yambuna"))] # Map site names to IDs
+  # y6_bank_condition_list[[i]]$Bank <- unique(strsplit(basename(y6_bank_condition_list[[i]]$SamplePointName), "_"))[2] # Third character of filename
+  y7_bank_condition_list[[i]]$start_date <- as.Date(y7_bank_condition_list[[i]]$startDate, format = "%d/%m/%Y")
+  y7_bank_condition_list[[i]]$end_date <- as.Date(y7_bank_condition_list[[i]]$endDate, format = "%d/%m/%Y")
+  y7_bank_condition_list[[i]]$station <- bc_site_lookup$station[match(y7_bank_condition_list[[i]]$site_ID, bc_site_lookup$Site_init)]
+  y7_bank_condition_list[[i]] <- y7_bank_condition_list[[i]][,c("X", "Y", "Z_drone", "Z_AHD", "M3C2.distance", "distance.uncertainty", "site_ID", "survey_ID", "station",  "start_date", "end_date")]
+}
+
+########################
+### Handling Y6 data ###
+########################
 
 # retrieve regex information from Y6 filenames:
 # First, find filenames in csv_files_y6 with both Sep2024 and Nov2024 somewhere in the filename:
@@ -915,8 +977,8 @@ for (i in 1:length(csv_data)){
   csv_data[[i]] <- na.omit(csv_data[[i]])
   
   # Checking for uncertainty (CI contains 0 == TRUE(1)):
-  csv_data[[i]]$contains_zero <- as.numeric(csv_data[[i]]$M3C2.distance - (csv_data[[i]]$distance.uncertainty*1.96) < 0 & 
-                                            csv_data[[i]]$M3C2.distance + (csv_data[[i]]$distance.uncertainty*1.96) > 0)
+  # csv_data[[i]]$contains_zero <- as.numeric(csv_data[[i]]$M3C2.distance - (csv_data[[i]]$distance.uncertainty*1.96) < 0 & 
+                                            # csv_data[[i]]$M3C2.distance + # (csv_data[[i]]$distance.uncertainty*1.96) > 0)
   
   # Checking for uncertainty (CI contains 0 == TRUE(1)):
   csv_data[[i]]$contains_zero <- csv_data[[i]]$contains_zero + 
@@ -997,6 +1059,9 @@ time_end <- Sys.time() - time_start
 
 saveRDS(csv_data, file = "data/bank_condition_list.rds")
 
+# Load data list:
+csv_data <- readRDS(file = "data/bank_condition_list.rds")
+
 ### Preparing final dataframe for Stan:
 csv_data_subset <- list()
 for (i in 1:length(csv_data)){
@@ -1008,14 +1073,29 @@ for (i in 1:length(csv_data)){
   
   # Randomly sample observations:
   set.seed(56024)
-  # 100 per survey (8200 total, 2100 in DT, 2800 in LG and 3300 in MC)
-  csv_data_subset[[i]] <- csv_data_subset[[i]][sample(nrow(csv_data_subset[[i]]), 50),]
+  # 50 per survey (8200 total, 2100 in DT, 2800 in LG and 3300 in MC)
+  # csv_data_subset[[i]] <- csv_data_subset[[i]][sample(nrow(csv_data_subset[[i]]), 50),]
 #  if (nrow(csv_data_subset[[i]]) > 50){
   # 50 per survey
 #    csv_data_subset[[i]] <- csv_data_subset[[i]][sample(nrow(csv_data_subset[[i]]), 50),]
 #  }
   # 1000 per site (3000 total, variable survey number)
   # csv_data_subset[[i]] <- csv_data_subset[[i]][sample(nrow(csv_data_subset[[i]]), 100),]
+  
+  ### Subset by flow band tier:
+  
+  flow_bands <- c(0, 1500, 2000, 3000, 7500, Inf)
+  csv_data_subset[[i]]$flow_tier <- cut(csv_data_subset[[i]]$Q_ML_day, breaks = flow_bands, labels = c("0-1500", "1500-2000", "2000-3000", "3000-7500", ">7500"), right = FALSE)
+  
+  sample_size <- 20
+  
+  # Randomly sample observations by flow tier (25 each):
+  for (j in 1:length(flow_bands)){
+    flow_tier_i <- which(csv_data_subset[[i]]$flow_tier == levels(csv_data_subset[[i]]$flow_tier)[j])
+    if (length(flow_tier_i) > sample_size){
+      csv_data_subset[[i]] <- csv_data_subset[[i]][-sample(flow_tier_i, length(flow_tier_i) - sample_size),]
+    }
+  }
 }
 
 bank_condition_data <- do.call("rbind", csv_data_subset)
