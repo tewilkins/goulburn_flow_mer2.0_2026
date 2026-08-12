@@ -736,13 +736,13 @@ diag_bank <- as.data.frame(monitor(bank_stanfit, warmup = 0, print = FALSE))
 diag_bank_ESS <- diag_bank[c("mean", "sd", "2.5%", "97.5%", "n_eff", "Bulk_ESS", "Tail_ESS", "Rhat")]
 
 # --- Sampler convergence and efficiency diagnostics
-min(diag_bank$Bulk_ESS) # ~390 - good enough for the report
-min(diag_bank$Tail_ESS) # ~400 - good!
-min(na.omit(diag_bank$n_eff))    # ~400 - good!
-max(diag_bank$Rhat)     # 1.02 - good enough for the report
-check_energy(bank_stanfit) # 0.9362735 1.0201103 1.0028698 0.9332880 All above 0.3 - good!
-
-time_end <- Sys.time() - time_start # Time difference of 2.2 hours
+min(diag_bank$Bulk_ESS) # 457 (lp__)- good enough for the report
+min(diag_bank$Tail_ESS) # 688 (a_survey_W_raw[2,3]) - good!
+min(na.omit(diag_bank$n_eff))    # 446 (lp__) - good!
+max(diag_bank$Rhat)     # 1.012 (sigma_beta_M[3]) - good enough for the report
+check_energy(bank_stanfit) # 0.706, 0.764, 0.777, 0.745 All above 0.3 - good!
+num_divergent(bank_stanfit) # 6, oh no! worry about it later.
+time_end <- Sys.time() - time_start # Time difference of 1.5 hours
 
 # draws <- readRDS("draws/bank_condition_draws.RData")
 
@@ -767,8 +767,8 @@ bank_standata <- readRDS(file = "data/bank_standata.rds")
 true_y <- bank_standata$y # dims: 6000 (observations) 3 (erosion > 0.005, erosion > 0.03, deposition < -0.005)
 
 ### read in draws:
-# bank_draws <- readRDS("draws/bank_condition_draws.RData")
-n_draws <- 4000 # 4 * 1000 sampling iterations
+bank_draws <- readRDS("draws/bank_condition_draws.RData")
+n_draws <- 2000 # 4 * 1000 sampling iterations
 
 ### derive posterior occurrence probabilities:
 y_pred_W <- bank_draws$y_pred_W # dim 4000 8200 2 # 4000 (draws) 8200 (observations) 2 (erosion > 0, erosion > 0.03)
