@@ -1,0 +1,1092 @@
+---
+title: "Flow-MER 2.0 2026 Goulburn River Selected Area Scientific Report - Metabolism data analysis and outputs."
+author: "Thomas Wilkins, Angus Webb, Wim Bovill, Mike Grace"
+format:
+  docx:
+    reference-doc: template.docx
+    toc: true
+    number-sections: false
+    convert-math: svg   # or png
+editor: visual
+bibliography: ../references.bib
+---
+
+```{r}
+#| label: setup
+#| include: false
+#| warning: false
+#| message: false
+#| echo: false
+
+# Load packages
+source("code/functions.R")
+source("code/CEWH_palette.R")
+
+load_packages(c("tidyverse", "rstan", "ggplot2", "loo"))
+
+# setup
+proj_seed <- 56024
+set.seed(proj_seed)
+
+
+```
+
+## 1. Introduction
+
+This document details the analysis of in-stream metabolism data in the Goulburn River, spanning years from 2023 to 2026. For this analysis, we are interested in predicting the effects of daily discharge (ML/day) on in-stream primary productivity (measured as Gross Primary Productivity, GPP) and ecosystem metabolism (ER). We specified hierarchical mixed-effects Gaussian models, developed within the Bayesian framework of Stan [@gelman2015; @carpenter2017]. Using these methods, we have addressed the following questions relating to in-stream metabolism in study sites across the Goulburn River and Northern Victorian Territories:
+
+1.  How does flow, light and temperature affect Gross Primary Production (GPP) and Ecosystem Respiration (ER) at each of the study sites? (See section 2.1.)
+
+2.  How do posterior predicted GPP and ER differ to predicted counterfactual data without the contribution of environmental flows? (See section 2.2.)
+
+### 1.1. Model overview
+
+The model was specified as a hierarchical mixed-effects model for predicting changes in Mean Gross Primary Productivity (GPP), measured as mg O$_2$/L/day, and Ecosystem Respiration (ER), measured as O$_2$/L/day. The model was fitted separately for GPP and ER, generating independent posterior distributions for each response variable. Responses were fitted across discharge $Q$, temperature $T$, and light $L$, $i$ ([@eq-mu]). Likelihood was drawn from a Gaussian probability distribution function, expressed by the linear predictor ($\mu_{i}$). The model implemented a first-order auto-regressive model (AR1) to account for temporally-correlated samples [@orcutt1969], as samples were collected daily (and thus are likely to be influenced by observations immediately preceding).
+
+$$
+\begin{align}
+y_i &\sim Normal(\mu_i, \sigma_) \\
+\mu_i &= \tilde{\mu_i} + \phi \cdot (y_{i-1} - \mu_{i-1}) \\
+\tilde{\mu_i} &= \alpha + \beta_{1j} \cdot Q_i + \beta_{2j} \cdot L_i + \beta_{3j} \cdot T_i + \alpha_{site[j]}
+\end{align}
+$$ {#eq-mu}
+
+To account for temporally-correlated observations, we specified $\mu$ as a transformed parameter modelling the current latent estimated mean ($\tilde{\mu_i}$), given by the difference between the previous observation ($y_{i-1}$) and estimated mean in previous observation ($\mu_{i-1}$) ([@eq-mu_hat]):
+
+$$
+\begin{align}
+\tilde{\mu_i} &= \alpha + \beta_{1j} \cdot Q_i + \beta_{2j} \cdot L_i + \beta_{3j} \cdot T_i + \alpha_{site[j]}
+\end{align}
+$$ {#eq-mu_hat}
+
+The influence of the previous observation on the current observation, weighted by the time difference ($D_i - D_{i-1}$) between observations ($\delta_t$), was modelled by the parameter $\phi$ ([@eq-ar1_phi]):
+
+$$
+\begin{align}
+\phi &= exp(-\lambda \cdot \delta_t) \\
+\delta_t &= D_i - D_{i-1}
+\end{align}
+$$ {#eq-ar1_phi}
+
+A full breakdown of the prior distributions for each parameter are detailed in Section 4 (S1: List of specified priors). Here are some key points of the model used for inference:
+
+-   $\mu$ indicates the true expected GPP or ER at site $j$ and observation $i$ accounting for temporal autocorrelation.
+
+-   Three levels of hierarchical priors were parameterized for each $\beta$ coefficient (Q, L and T):
+
+    1.  Unpooled $\tilde\beta$ priors for each site.
+
+    2.  Global hyperprior $\beta_\mu$ (mean) and $\sigma_{\beta}$ (standard deviation) pooled across all sites.
+
+    3.  Partially-pooled $\beta$, equal to $\beta_\mu + \tilde\beta * \sigma_{\beta}$, provides the most robust estimate of each hierarchical $\beta$ term.
+
+-   The estimate for $\phi$ approximates a random walk model closer to 1 (i.e., observations are extremely correlated)
+
+-   All sites are assumed to have the same temporal autocorrelation patterns (i.e., $\phi$ is a global parameter)
+
+## 2. Results and graphical outputs
+
+The results of the model are presented in two sections:
+
+1.  Model estimates for the effects of flow, light and temperature on GPP and ER at each site (Murchison, McCoy's Bridge, Broken Creek (Rice's Weir), and Broken River (Gowangardie).
+
+2.  Counterfactual flow effect on GPP and ER at each site, spanning observations from 1st of May 2023 to 30th of April 2026.
+
+### 2.1. Model estimates
+
+The model estimates for the effects of flow (Q), light (L) and temperature (T) on Gross Primary Production (GPP) and Ecosystem Respiration (ER) are presented in [@fig-metabolism_estimates]. The autocorrelation coefficient estimate (AC) and 95% Bayesian credible interval (BCI) for the autocorrelation effect were 0.85 (BCI: 0.37 - 0.87) for GPP and 0.74 (BCI: 0.16 - 0.77) for ER, indicating that observations were strongly influenced by the previous observation, and that the model was able to account for this temporal autocorrelation.
+
+#### 2.1.1. Flow (Q)
+
+The effect of flow (Q) was negative for GPP and ER at Murchison and McCoy's Bridge, indicating that higher flow rates were associated with lower GPP and ER. At Gowangardie, the effect was negative only for GPP. The coefficient estimates for each site were relatively small (mean $\beta$ between -0.2 and -0.4, @fig-metabolism_estimates), suggesting that the overall influence of flow on GPP and ER was small. At Rice's Weir, there was no strong effect of flow on GPP or ER, indicating that this site was less sensitive to variation in flow. At Gowangardie, the 95% Bayesian credible interval (BCI) included 0, though the mean coefficient estimate of flow on ER was positive, suggesting that more data may be needed to better understand the relationship between flow and ER at this site.
+
+#### 2.1.2. Light (L)
+
+The effect of light (L) was positive for GPP at all sites (all 95% BCI do not include 0), indicating that higher light levels were associated with higher GPP. The effect of light at Gowangardie and Rice's Weir were similar, both approximately 1.9 times higher than Murchison and 2.3 times higher than McCoy's Bridge. However, the coefficient estimates at each site were relatively small (mean $\beta$ between 0.24 and 0.58), suggesting the overall influence of light is moderate. There was no strong effect of light on ER at any site (all 95% BCI include 0), indicating that light levels did not measurably influence ecosystem respiration.
+
+#### 2.1.3. Temperature (T)
+
+The effect of temperature (T) was positive for GPP at all sites and ER at Murchison, McCoy's Bridge and Gowangardie, indicating that higher temperatures were mostly associated with higher GPP and ER. The effect of temperature on ER at Gowangardie was much higher than other sites (approximately 2.8 times greater than Rice's Weir, and 3 times higher than Murchison).
+
+```{r}
+#| label: fig-metabolism_estimates
+#| fig-cap: "Estimated effects of flow (Q), light (L) and temperature (T) on Gross Primary Production (mg O2/L/day, GPP) and Ecosystem Respiration (mg O2/L/day, ER) at four sites (Murchison, McCoy's Bridge, Gowangardie and Rice's Weir) in the Goulburn Basin, Victoria, Australia. Each point indicates the mean posterior coefficient for the predictor variable, with the error bars indicating the 95% Bayesian credible interval (BCI). Black points indicate that the posterior 95% BCI did not include 0, while grey points indicate the BCI did include 0. The grey dashed line indicates no effect (i.e., a coefficient of zero). Points above the grey margin indicate posterior coefficients with GPP as the response variable, while points below the grey margin indicate posterior coefficients with ER as the response variable. The autocorrelation coefficient estimate (AC) and BCI for the autocorrelation effect, derived from parameter \"phi\" in the autoregressive model, are also shown in the third panel (under Temp (T)) for GPP and ER."
+#| fig-width: 8
+#| fig-height: 6
+#| warning: false
+#| message: false
+#| echo: false
+
+set_colours()
+
+# Load the draws
+GPP_draws <- readRDS("data/GPP_draws.rds")
+ER_draws <- readRDS("data/ER_draws.rds")
+
+# Load the prepared standata
+metabolism_standata <- readRDS("data/metabolism_standata.rds")
+
+# Import metabolism data
+metabolism_data <- readRDS("data/metabolism_combined.rds")
+
+# Subset data to include only the relevant sites
+metabolism_data <- metabolism_data[metabolism_data$SiteCode %in% c("BC", "BR", "MU", "MC"), ]
+
+# Coerce data to sortable integers:
+metabolism_data$site_no <- as.integer(as.factor(metabolism_data$SiteCode))
+metabolism_data$time <- as.integer(as.factor(metabolism_data$Date))
+
+# Reorder by site and time:
+metabolism_data <- metabolism_data[order(metabolism_data$site_no, metabolism_data$time),]
+sites_table <- read.csv(file = "data/sites_table.csv", header = T, sep = ",")
+
+# Create a list of each site, with regression terms for each predictor
+site_list <- list()
+
+for (i in 1:length(unique(metabolism_data$site_no))) {
+  site <- unique(metabolism_data$SiteCode[metabolism_data$site_no == i])
+  
+  GPP_mean_Q_probs <- quantile(GPP_draws$beta_Q[, i], probs = c(0.025, 0.5, 0.975))
+  GPP_mean_T_probs <- quantile(GPP_draws$beta_T[, i], probs = c(0.025, 0.5, 0.975))
+  GPP_mean_L_probs <- quantile(GPP_draws$beta_L[, i], probs = c(0.025, 0.5, 0.975))
+
+  ER_mean_Q_probs <- quantile(ER_draws$beta_Q[, i], probs = c(0.025, 0.5, 0.975))
+  ER_mean_T_probs <- quantile(ER_draws$beta_T[, i], probs = c(0.025, 0.5, 0.975))
+  ER_mean_L_probs <- quantile(ER_draws$beta_L[, i], probs = c(0.025, 0.5, 0.975))  
+  
+  # Arrange into a dataframe
+  df <- data.frame(
+    site_no = rep(i, times = 6),
+    site = rep(site, times = 6),
+    predictor = c("Q", "T", "L", "Q", "T", "L"),
+    response = c("GPP", "GPP", "GPP", "ER", "ER", "ER"),
+    mean = c(GPP_mean_Q_probs[2], GPP_mean_T_probs[2], GPP_mean_L_probs[2],
+             ER_mean_Q_probs[2], ER_mean_T_probs[2], ER_mean_L_probs[2]),
+    lower = c(GPP_mean_Q_probs[1], GPP_mean_T_probs[1], GPP_mean_L_probs[1],
+              ER_mean_Q_probs[1], ER_mean_T_probs[1], ER_mean_L_probs[1]),
+    upper = c(GPP_mean_Q_probs[3], GPP_mean_T_probs[3], GPP_mean_L_probs[3],
+              ER_mean_Q_probs[3], ER_mean_T_probs[3], ER_mean_L_probs[3])
+  )
+  
+  # Add to site_list
+  site_list[[i]] <- df
+}
+
+lo <- makeLayout(cols = 3, rows = 1, nudge_y = 1, nudge_x = 1)
+
+site_df <- do.call(rbind, site_list)
+
+# Add site names and labels
+site_df$site[site_df$site == "BC"] <- "RW"
+site_df$site[site_df$site == "BR"] <- "GO"
+site_df$lab1 <- sites_table$Site[match(site_df$site, sites_table$SiteCode)]
+site_df$lab2 <- paste0("(", site_df$response, ")")
+site_df$vars <- paste0(site_df$lab1, "\n", site_df$lab2)
+
+#site_df$vars <- paste0(site_df$site, " - ", site_df$response)
+site_df$significant <- ifelse(site_df$lower * site_df$upper < 0, "No", "Yes")
+site_df$point_col <- "grey60"
+site_df$point_col[which(site_df$significant == "Yes" & site_df$mean > 0)] <- "black"
+site_df$point_col[which(site_df$significant == "Yes" & site_df$mean < 0)] <- "black"
+
+#site_var <- c("BC", "BR", "MU", "MC")
+#seti <- site_df[site_df$site == "BC",]
+
+site_var <- c("Q", "L", "T")
+
+seti <- site_df[site_df$predictor == "Q",]
+
+# Plot the estimates
+for (i in 1:length(site_var)) {
+  if (i == 1){
+    par(mar = c(3,4,3,1))
+  } else {
+    par(mar = c(3,1,3,1))
+  }
+  
+  seti <- site_df[site_df$predictor == site_var[i],]
+  seti <- seti[order(seti$response, seti$site_no),]
+  seti_range <- 0.25 * diff(c(min(seti$lower), max(seti$upper)))
+  plot(c(seti$lower, seti$upper), rep(1:nrow(seti), 2), type = 'n', 
+       axes = FALSE, xlab = "", ylab="",
+       xlim = c(min(seti$lower) - seti_range, max(seti$upper) + seti_range))
+  points(seti$mean, 1:nrow(seti), pch = 16, col = seti$point_col, cex = 1.5)
+  for(j in 1:nrow(seti)){
+    lines(c(seti$lower[j], seti$upper[j]), c(j,j), col = seti$point_col[j], lwd = 2, lend = 1)
+  }
+  title(main = c("Flow (Q)", "Light (L)", "Temp (T)")[i], line = 1)
+  title(main = "GPP", line = -1, adj = 0.9)
+  title(main = "ER", line = -17, adj = 0.9)
+  abline(v = 0, lty = 3)
+  abline(h = nrow(seti)/2+0.5, lty = 1, col = "grey")
+  axis(1);
+  if(i == 1){
+    labels <- seti$lab1
+  }else{
+    labels <- rep("",nrow(seti))
+  }
+  axis(2, at= 1:nrow(seti), labels = labels, las= 1, cex = 1)
+  box(bty = "l")
+  
+  # Add autocorrelation estimate:
+  if(i == 3){
+    GPP_ac <- quantile(GPP_draws$phi, probs = c(0.025, 0.5, 0.975))
+    title(main = paste0("AC: ", round(GPP_ac[2], 2)), line = -3, adj = 0.9, cex.main = 0.8)
+    title(main = paste0("BCI: ", round(GPP_ac[1], 2), " - ", round(GPP_ac[3], 2)), line = -4, adj = 0.9, cex.main = 0.8)
+    
+    ER_ac <- quantile(ER_draws$phi, probs = c(0.025, 0.5, 0.975))
+    title(main = paste0("AC: ", round(ER_ac[2], 2)), line = -19, adj = 0.9, cex.main = 0.8)
+    title(main = paste0("BCI: ", round(ER_ac[1], 2), " - ", round(ER_ac[3], 2)), line = -20, adj = 0.9, cex.main = 0.8)
+  }
+}
+
+plot.new()
+title(ylab = "Sampling site", line = -4, cex.lab = 1.5)
+plot.new()
+title(xlab = "Regression coefficient (β)", line = -4, cex.lab = 1.5)
+
+
+
+```
+
+### 2.2. Counterfactual e-flow effect on GPP and ER
+
+The counterfactual flow effect on GPP and ER was assessed by comparing the estimated response ($\mu$) with the counterfactual response ($\mu'$), which was estimated by removing the delivery of e-flows ($Q_E$) from the flow data ($Q$) to yield the counterfactual flow amount if e-flows were not delivered ($E$).
+
+$$
+\begin{align}
+E_i &= Q_i - Q_{E,i}\\
+\mu_{i}' &= \tilde{\mu'_i} + \phi_i \cdot (y_{i-1} - \mu'_{i-1}) \\
+\tilde{\mu_i}' &= \alpha + \beta_{1j} \cdot E_i + \beta_{2j} \cdot L_i + \beta_{3j} \cdot T_i + \alpha_{site[j]}\\
+\end{align}
+$$ {#eq-counterfactual}
+
+Key summary points of the counterfactual e-flow model above ([@eq-counterfactual]):
+
+-   The fixed effects ($\beta_{1,2,3}$) were fitted in the main model that has already accounted for autocorrelation, so this does not need to be applied for the counterfactual prediction.
+
+-   $E$ was calculated with the same scaling factor as $Q$ to ensure consistent inferences.
+
+#### 2.2.1. Counterfactual GPP over time
+
+<!--# For most days, the observed GPP was lower than the counterfactual GPP, indicating that the e-flows had a negative effect on GPP. At Rice's Weir, the expected GPP without e-flows was consistently lower than the observed [@fig-cf_GPP_over_time, A and B]. In Gowangardie, the observed GPP was similar to Rice's Weir for most of the study period [@fig-cf_GPP_over_time, C and D]. There is a period of time in late 2023 and early 2024 where the observed GPP was substantially lower than the counterfactual GPP (sustained GPP difference of ~ -2 mg O2/L/day), indicating that the contribution of e-flows have reduced GPP during this period. This demonstrates strong evidence that e-flow can influence GPP during summer months. -->
+
+<!--# In late 2024 and early 2025, the observed GPP was occasionally higher than the counterfactual GPP across all sites. At Gowangardie and Rice's Weir, this was more pronounced, with the observed GPP being many times higher than the counterfactual GPP (peak GPP differences of ~8 mg O2/L/day at Gowangardie, and differences ranging ~4-8 mg O2/L/day at Rice's Weir). At Murchison and McCoy's Bridge, the GPP difference was generally scattered in late 2024 and early 2025, ranging from approx -2 to 2 mg O2/L/day differences, with no strong temporal trend [@fig-cf_GPP_over_time, E and F (McCoy's Bridge); G and H (Murchison)]. The observed GPP was generally lower than the counterfactual GPP, but the periods in which this occurred were shorter and less pronounced than at Gowangardie. -->
+
+For most days, the observed GPP ($\mu - \mu'$) was lower than the counterfactual GPP, indicating that the e-flows had a negative effect on GPP. At Rice's Weir, the expected GPP without e-flows was consistently lower than the observed [@fig-cf_GPP_over_time, A and B], where the difference ranged between 0 to 0.4 mg O2/L/day. At Murchison and McCoy's Bridge, the observed GPP was generally lower than the counterfactual GPP, with some periods in which the observed GPP was higher than the counterfactual GPP [@fig-cf_GPP_over_time, D and F]. The difference in GPP at McCoy's was very small and likely negligible [@fig-cf_GPP_over_time, C and D]. At Murchison, the GPP difference was generally scattered, ranging from approx -0.7 to 0.2 mg O2/L/day differences, with no strong temporal trend [@fig-cf_GPP_over_time, E and F].
+
+```{r}
+#| label: fig-cf_GPP_over_time
+#| fig-cap: "Estimated posterior GPP (mu) and counterfactual GPP (mu_cf) over time at three sites (Rice's Weir, McCoy's Bridge, and Murchison) in the Goulburn Basin, Victoria, Australia. In panels A, C, and E, the black crosses indicate the posterior GPP, while the grey points indicate the counterfactual GPP without e-flows. In panels B, D and F, the black points indicate the difference between the posterior GPP and counterfactual GPP (mean posterior GPP - counterfactual GPP), where values greater than 0 suggest e-flows are positively associated with GPP, and negative values imply negative association. The dashed line indicates no difference (i.e., a difference of zero). The x-axis represents time in days since the start of the study period."
+#| fig-width: 8
+#| fig-height: 8
+#| echo: false
+#| warning: false
+
+
+# Load the draws
+GPP_draws <- readRDS("data/GPP_draws.rds")
+
+# Load the prepared standata
+metabolism_standata <- readRDS("data/metabolism_standata.rds")
+
+# Import metabolism data
+metabolism_data <- readRDS("data/metabolism_combined.rds")
+
+# Subset data to include only the relevant sites
+metabolism_data <- metabolism_data[metabolism_data$SiteCode %in% c("BC", "BR", "MU", "MC"), ]
+metabolism_data <- metabolism_data[metabolism_data$Date > min(metabolism_data$Date[metabolism_data$SiteCode %in% c("BC", "BR")]), ]
+
+# Coerce data to sortable integers:
+metabolism_data$site_no <- as.integer(as.factor(metabolism_data$SiteCode))
+metabolism_data$time <- as.integer(as.factor(metabolism_data$Date))
+
+# Reorder by site and time:
+metabolism_data <- metabolism_data[order(metabolism_data$site_no, metabolism_data$time),]
+
+# Create counterfactual flow data without the influence of e-flows
+# Subtract the effect of e-flows from the flow data
+
+# Get differences in full flow and e-flow
+
+lo <- makeLayout(
+  cols = 2,
+  rows = 3)
+
+par(mar = c(2,2,1,1))
+
+# lo <- layout(matrix(c(1:8), nrow = 4, byrow = T), widths = c(5,5), heights = c(3,3,3,3))
+
+l <- 0
+
+# by site:
+# for (i in 1:max(metabolism_standata$site_no)) {
+for (i in c(1,3,4)) {
+  # Get the indices for the current site
+  site_indices <- which(metabolism_standata$site_no == i)
+  site_names <- unique(metabolism_data$Site[site_indices])
+  
+  eflow_indices <- which(metabolism_standata$E_raw[site_indices] != metabolism_standata$Q_raw[site_indices])
+  
+  # Correcting site names for plotting
+  site_names[site_names == "Broken Ck"] <- "Rice's Weir"
+  site_names[site_names == "McCoys"] <- "McCoy's Bridge"
+  
+  # Calculate the mean e-flow for the current site
+  GPP_obs <- apply(GPP_draws$mu[,site_indices], 2, mean)
+  # GPP_obs <- metabolism_standata$GPP[site_indices]
+  GPP_no_eflow <- apply(GPP_draws$mu_cf[,site_indices], 2, mean)
+  
+  l <- l + 1
+  
+  # time_x <- metabolism_standata$time[site_indices]
+  time_x <- metabolism_data$Date[site_indices]
+  
+  if (i == 1){
+    ylim_lower <- min(GPP_obs)
+    ylim_upper <- max(GPP_obs)*1.5
+  } else {
+    ylim_lower <- min(GPP_obs)
+    ylim_upper <- max(GPP_obs)
+  }
+  
+  
+  plot(GPP_obs ~ time_x, type = "n",
+     # xlab = "Time (days)", ylab = "GPP (mg O2/L/day)")
+     xlab = "", ylab = "", ylim = c(ylim_lower, ylim_upper))
+  title(main = paste0(LETTERS[l], ": ",site_names), adj = 0.05)
+  points(GPP_obs ~ time_x, col = "black", pch = 3)
+  points(GPP_no_eflow[eflow_indices] ~ time_x[eflow_indices], col = "grey", pch = 1)
+  
+    # Add a legend
+  if (i == 1) {
+    legend("topleft", legend = c("Posterior GPP", "Counterfactual GPP\nwithout e-flow"),
+           col = c("black", "grey"), pch = c(3, 1), bg= "white")
+  }
+  
+  # Calculate the mean e-flow for the current site
+  #GPP_no_eflow_quants <- apply(GPP_draws$mu_cf[,site_indices], 2, quantile, probs = c(0.025, 0.5, 0.975))
+  #GPP_mu_quants <- apply(GPP_draws$mu[,site_indices], 2, quantile, probs = c(0.025, 0.5, 0.975))
+  GPP_no_eflow_diff <- GPP_draws$mu[,site_indices] - GPP_draws$mu_cf[,site_indices]
+  
+  GPP_no_eflow_quants <- apply(GPP_no_eflow_diff, 2, quantile, probs = c(0.025, 0.5, 0.975))
+  
+  l <- l + 1
+  
+  if (i == 1){
+    ylim_lower <- min(GPP_no_eflow_diff[2,])
+    ylim_upper <- max(GPP_no_eflow_diff[2,])*1.5
+  } else {
+    ylim_lower <- min(GPP_no_eflow_diff[2,])
+    ylim_upper <- max(GPP_no_eflow_diff[2,])
+  }
+  
+  plot(GPP_no_eflow_diff[2,] ~ time_x, type = "n",
+     #xlab = "Time (days)", ylab = "GPP difference")
+     xlab = "", ylab = "", ylim = c(ylim_lower, ylim_upper))
+  title(main = paste0(LETTERS[l], ": ",site_names), adj = 0.05)
+  #points(GPP_no_eflow_diff[1,] ~ time_x, col = "grey")
+  points(GPP_no_eflow_diff[2,eflow_indices] ~ time_x[eflow_indices], col = "black", pch = 16, cex = 1)
+  abline(h = 0, lty = 2, col = "grey")
+  # for (p in 1:ncol(GPP_no_eflow_diff)) {
+  #   lines(c(time_x[p], time_x[p]), c(GPP_no_eflow_diff[1,p], GPP_no_eflow_diff[3,p]), col = "black", lwd = 2, lend = 1)
+  # }
+  #points(GPP_no_eflow_diff[3,] ~ time_x, col = "grey")
+  
+    # Add a legend
+  if (i == 1) {
+    legend("topleft", legend = c("GPP difference (Posterior GPP -\ncounterfactual GPP)", "No change"),
+           col = c("black", "grey") , pch = c(16, NA), lty = c(NA, 2),  bg= "white")
+  }
+
+}
+
+plot.new()
+title(ylab = "GPP (mg O2/L/day)", line = -6, cex.lab = 1.5)
+plot.new()
+title(xlab = "Time (Years starting 1st January)", line = -4, cex.lab = 1.5)
+
+
+```
+
+#### 2.2.2. Counterfactual ER over time
+
+<!--# At Rice's Weir, the observed ER was consistently lower than the counterfactual ER, indicating that the e-flows had a negative effect on ER for the full time period [@fig-cf_ER_over_time, A and B]. However, there were large spikes in late 2023 to early 2024 where the posterior ER was higher than the counterfactual ER , and again in late 2024 to early 2025, indicating that observed effects of e-flows on ER were more temporally variable than GPP. A similar pattern was observed at Gowangardie, where the observed ER was generally lower than the counterfactual ER, but there were large spikes in which the observed ER was higher than the counterfactual ER in both summer periods [@fig-cf_ER_over_time, C and D]. Several observations exceeded the counterfactual estimate by 10-30 mg O2/L/day, and were much higher than the days preceding (such observations could indicate outliers in the dataset). -->
+
+At Rice's Weir, the observed ER was generally lower than the counterfactual ER, indicating that e-flows negatively effected ER for the full time period [@fig-cf_ER_over_time, A and B]. However, there were small increases in late 2023 to early 2024 where the posterior ER was higher than the counterfactual ER, and again in late 2024 to early 2025, though such occurrences were rare.
+
+The observed ER was generally lower than the counterfactual ER at McCoy's Bridge and Murchison, with few periods in which the observed ER was higher than the counterfactual ER [@fig-cf_ER_over_time, D and F]. Furthermore, he differences between the observed and counterfactual ER were larger than those for GPP. With respect to the counterfactual predicted ER, E-flows contributed to ER decreases ($\mu - \mu'$) ranging between 0 to 3 mg/O2/day at both sites, indicating that e-flows had a greater effect on ER than on GPP at both McCoy's Bridge and Murchison [@fig-cf_ER_over_time, C and E].
+
+```{r}
+#| label: fig-cf_ER_over_time
+#| fig-cap: "Estimated posterior ecosystem respiration (ER) and counterfactual GPP over time at three sites (Rice's Weir, McCoy's Bridge, and Murchison) in the Goulburn Basin, Victoria, Australia. In panels A, C, and E, the black crosses indicate the posterior GPP, while the grey points indicate the counterfactual GPP without e-flows. In panels B, D and F, the black points indicate the difference between the posterior GPP and counterfactual GPP (mean posterior GPP - counterfactual GPP), where values greater than 0 suggest e-flows are positively associated with GPP, and negative values imply negative association. The dashed line indicates no difference (i.e., a difference of zero). The x-axis represents time in days since the start of the study period."
+#| fig-width: 8
+#| fig-height: 8
+#| echo: false
+#| warning: false
+
+
+# Load the draws
+ER_draws <- readRDS("data/ER_draws.rds")
+
+# Load the prepared standata
+metabolism_standata <- readRDS("data/metabolism_standata.rds")
+
+# Import metabolism data
+metabolism_data <- readRDS("data/metabolism_combined.rds")
+
+# Subset data to include only the relevant sites
+metabolism_data <- metabolism_data[metabolism_data$SiteCode %in% c("BC", "BR", "MU", "MC"), ]
+metabolism_data <- metabolism_data[metabolism_data$Date > min(metabolism_data$Date[metabolism_data$SiteCode %in% c("BC", "BR")]), ]
+
+# Coerce data to sortable integers:
+metabolism_data$site_no <- as.integer(as.factor(metabolism_data$SiteCode))
+metabolism_data$time <- as.integer(as.factor(metabolism_data$Date))
+
+# Reorder by site and time:
+metabolism_data <- metabolism_data[order(metabolism_data$site_no, metabolism_data$time),]
+
+# Create counterfactual flow data without the influence of e-flows
+# Subtract the effect of e-flows from the flow data
+
+# Get differences in full flow and e-flow
+
+lo <- makeLayout(
+  cols = 2,
+  rows = 3)
+
+par(mar = c(2,2,1,1))
+
+# lo <- layout(matrix(c(1:8), nrow = 4, byrow = T), widths = c(5,5), heights = c(3,3,3,3))
+
+l <- 0
+
+# by site:
+#for (i in 1:max(metabolism_standata$site_no)) {
+for (i in c(1,3,4)) {
+  # Get the indices for the current site
+  site_indices <- which(metabolism_standata$site_no == i)
+  site_names <- unique(metabolism_data$Site[site_indices])
+  
+  eflow_indices <- which(metabolism_standata$E_raw[site_indices] != metabolism_standata$Q_raw[site_indices])
+  
+  # Correcting site names for plotting
+  site_names[site_names == "Broken Ck"] <- "Rice's Weir"
+  site_names[site_names == "McCoys"] <- "McCoy's Bridge"
+  
+  # Calculate the mean e-flow for the current site
+  ER_obs <- apply(ER_draws$mu[,site_indices], 2, mean)
+  # ER_obs <- metabolism_standata$ER[site_indices]
+  ER_no_eflow <- apply(ER_draws$mu_cf[,site_indices], 2, mean)
+  
+  l <- l + 1
+  
+  if (i == 1){
+    ylim_lower <- min(ER_obs)
+    ylim_upper <- max(ER_obs)*1.5
+  } else {
+    ylim_lower <- min(ER_obs)
+    ylim_upper <- max(ER_obs)
+  }
+  
+  # time_x <- metabolism_standata$time[site_indices]
+  time_x <- metabolism_data$Date[site_indices]
+  
+  plot(ER_obs ~ time_x, type = "n",
+     # xlab = "Time (days)", ylab = "ER (mg O2/L/day)")
+     xlab = "", ylab = "", ylim = c(ylim_lower, ylim_upper))
+  title(main = paste0(LETTERS[l], ": ",site_names), adj = 0.05)
+  points(ER_obs ~ time_x, col = "black", pch = 3)
+  points(ER_no_eflow[eflow_indices] ~ time_x[eflow_indices], col = "grey", pch = 1)
+  
+    # Add a legend
+  if (i == 1) {
+    legend("topleft", legend = c("Posterior ER", "Counterfactual ER\nwithout e-flow"),
+           col = c("black", "grey"), pch = c(3, 1), bg= "white")
+  }
+  
+  # Calculate the mean e-flow for the current site
+  #ER_no_eflow_quants <- apply(ER_draws$mu_cf[,site_indices], 2, quantile, probs = c(0.025, 0.5, 0.975))
+  #ER_mu_quants <- apply(ER_draws$mu[,site_indices], 2, quantile, probs = c(0.025, 0.5, 0.975))
+  ER_no_eflow_diff <- ER_draws$mu[,site_indices] - ER_draws$mu_cf[,site_indices]
+  
+  ER_no_eflow_quants <- apply(ER_no_eflow_diff, 2, quantile, probs = c(0.025, 0.5, 0.975))
+  
+  l <- l + 1
+  
+  if (i == 1){
+    ylim_lower <- min(ER_no_eflow_diff[2,])
+    ylim_upper <- max(ER_no_eflow_diff[2,])*1.5
+  } else {
+    ylim_lower <- min(ER_no_eflow_diff[2,])
+    ylim_upper <- max(ER_no_eflow_diff[2,])
+  }
+  
+  plot(ER_no_eflow_diff[2,] ~ time_x, type = "n",
+     #xlab = "Time (days)", ylab = "ER difference")
+     xlab = "", ylab = "", ylim = c(ylim_lower, ylim_upper))
+  title(main = paste0(LETTERS[l], ": ",site_names), adj = 0.05)
+  #points(ER_no_eflow_diff[1,] ~ time_x, col = "grey")
+  points(ER_no_eflow_diff[2,eflow_indices] ~ time_x[eflow_indices], col = "black", pch = 16, cex = 1)
+  abline(h = 0, lty = 2, col = "grey")
+  # for (p in 1:ncol(ER_no_eflow_diff)) {
+  #   lines(c(time_x[p], time_x[p]), c(ER_no_eflow_diff[1,p], ER_no_eflow_diff[3,p]), col = "black", lwd = 2, lend = 1)
+  # }
+  #points(ER_no_eflow_diff[3,] ~ time_x, col = "grey")
+  
+    # Add a legend
+  if (i == 1) {
+    legend("topleft", legend = c("ER difference (Posterior ER -\ncounterfactual ER)", "No difference"),
+           col = c("black", "grey") , pch = c(16, NA), lty = c(NA, 2),  bg= "white")
+  }
+
+}
+
+plot.new()
+title(ylab = "ER (mg O2/L/day)", line = -6, cex.lab = 1.5)
+plot.new()
+title(xlab = "Time (Years)", line = -4, cex.lab = 1.5)
+
+
+
+```
+
+## 2.3. Summary of findings
+
+The key findings from the analysis are summarized below in relation to the two main research questions:
+
+1.  How does flow, light and temperature affect Gross Primary Production (GPP) and Ecosystem Respiration (ER) at each of the study sites? (See section 2.1.)
+
+Flow was **negatively associated** with both GPP and ER at Murchison and McCoy's Bridge, and there was no noteworthy association at Rice's Weir and Gowangardie. The response of GPP to flow was generally weaker than that of ER, indicating that flow had a greater effect on ER than GPP.
+
+Light was **positively associated** with GPP at all sites, with the strongest association at Rice's Weir and Gowangardie. Light **did not influence** ER at any site.
+
+Temperature was **positively associated** with GPP at all sites, and **positively associated** with ER at Murchison, Rice's Weir and Gowangardie.
+
+2.  How do posterior predicted GPP and ER differ to predicted counterfactual data without the contribution of environmental flows? (See section 2.2.)
+
+E-flows were **generally negatively associated** with both GPP and ER at Rice’s Weir, Murchison and McCoy’s Bridge. The effect was more pronounced for ER, with e-flows contributing to larger decreases in ER compared to GPP. **Some periods showed increases** in GPP and ER related to e-flow, particularly during summer months.
+
+\newpage
+
+## 3. Methods
+
+### 3.1. Preparing data for Stan
+
+The data preparation for the Stan model involved several steps, including importing the data, subsetting it to include only the relevant sites (Murchison, McCoy's Bridge, Broken Creek at Rice's Weir, and Broken River at gowangardie), coercing data to sortable integers, and scaling the predictor variables.
+
+```{r}
+#| label: prepare-data
+#| include: false
+#| eval: false
+
+# Import data
+metabolism_data <- readRDS("data/metabolism_combined.rds")
+
+# Subset data to include only the relevant sites and years in most recent dataset
+metabolism_data <- metabolism_data[metabolism_data$SiteCode %in% c("BC", "BR", "MU", "MC"), ]
+metabolism_data <- metabolism_data[metabolism_data$Date > min(metabolism_data$Date[metabolism_data$SiteCode %in% c("BC", "BR")]), ]
+
+# Coerce data to sortable integers:
+metabolism_data$site_no <- as.integer(as.factor(metabolism_data$SiteCode))
+metabolism_data$time <- as.integer(as.factor(metabolism_data$Date))
+
+# Reorder by site and time:
+metabolism_data <- metabolism_data[order(metabolism_data$site_no, metabolism_data$time),]
+
+# For random effects:
+site_no <- metabolism_data$site_no
+time <- metabolism_data$time
+
+start_time <- tapply(1:nrow(metabolism_data), metabolism_data$site_no, min)
+end_time <- tapply(1:nrow(metabolism_data), metabolism_data$site_no, max)
+
+# Fixed effects:
+Q_raw <- metabolism_data$flow
+Temp_raw <- metabolism_data$Temp
+L_raw <- metabolism_data$Light
+
+# plot(Q_raw ~ Temp_raw)
+# plot(L_raw ~ Temp_raw)
+# plot(sqrt(Q_raw) ~ L_raw)
+
+Q <- as.numeric(scale(sqrt(Q_raw)))
+L <- as.numeric(scale(L_raw))
+Temp <- as.numeric(scale(Temp_raw))
+
+# Creating a vector of e-flow with the same scaling factor as Q
+metabolism_data$e_flow[is.na(metabolism_data$e_flow)] <- 0 # Set NA e-flow to zero. These should be removed from the final data presentation.
+E_raw <- metabolism_data$flow - metabolism_data$e_flow
+E_raw[E_raw < 0] <- 0 # Set negative e-flow to zero
+# E_raw[is.na(E_raw)] <- 0 # Set NA e-flow to zero. These should be removed from the final data presentation.
+
+# Scale the e-flow using the same scaling factor as Q
+E <- (sqrt(E_raw) - attr(scale(sqrt(Q_raw)), 'scaled:center')) / attr(scale(sqrt(Q_raw)), 'scaled:scale')
+
+# plot(E ~ Q) # seems sensible!
+
+date_no <- as.integer(as.factor(metabolism_data$Date))
+site_codes <- metabolism_data$SiteCode[match(site_no, as.integer(as.factor(metabolism_data$SiteCode)))]
+
+metabolism_standata <- list(n_obs = length(site_no),
+                            n_site = max(site_no),
+                            site_no = site_no,
+                            start = start_time,
+                            end = end_time,
+                            GPP = metabolism_data$GPP.mean,
+                            ER = metabolism_data$ER.mean,
+                            Q = Q,
+                            Temp = Temp,
+                            L = L,
+                            E = E,
+                            time = time,
+                            Q_raw = Q_raw,
+                            T_raw = Temp_raw,
+                            L_raw = L_raw,
+                            E_raw = E_raw,
+                            site_codes = site_codes)
+
+saveRDS(metabolism_standata, file = "data/metabolism_standata.rds")
+
+```
+
+```{r}
+#| label: check_e-flow
+#| include: false
+#| eval: false
+
+# Check the e-flow data
+E_series <- data.frame(
+  date = metabolism_data$Date,
+  site = metabolism_data$SiteCode,
+  site_no = metabolism_data$site_no,
+  E = metabolism_standata$E,
+  E_raw = metabolism_standata$E_raw,
+  Q = metabolism_standata$Q,
+  Q_raw = metabolism_standata$Q_raw,
+  e_flow = metabolism_data$e_flow,
+  flow = metabolism_data$flow
+)
+
+# E and Q should match where the e-flow is equal to 0
+plot(E_series$E[which(E_series$e_flow == 0)] ~ E_series$Q[which(E_series$e_flow == 0)], 
+     xlab = "Q (scaled)", ylab = "E (scaled)", 
+     main = "E vs Q (scaled)")
+# Perfect line indicates all e-flow cases have been handled correctly.
+
+# E must be lower than Q where the e-flow volume is greater than 0
+which(E_series$E > E_series$Q & E_series$e_flow > 0) # Should be empty
+
+# The number of observations where e-flow was delivered should be equal to the number of observations where E is less than Q
+length(which(E_series$E < E_series$Q & E_series$e_flow > 0)) == length(which(E_series$e_flow > 0)) # Should be TRUE
+
+
+```
+
+### 3.2. Sampling the model with Stan
+
+I assessed the model stability and efficiency by inspecting the diagnostic outputs of the model. Parameters were tuned to achieve the following conditions, based on recommendations by @vehtari2021:
+
+-   No incidence of divergent transitions
+
+-   All parameter $\hat{R}$ values within 0.99 \< $\hat{R}$ \< 1.01 (convergence implied at $\hat{R}$ = 1)
+
+-   All Bulk and Tail Effective Sample Sizes (ESS) \> 400 (100 per chain)
+
+-   EBFMI \> 0.3 for all chains (close to 1 is ideal)
+
+To meet the conditions listed above, we set all priors to a weakly-informative standard normal distribution ($Normal(0, 1)$), then iteratively adjusted the prior to allow greater exploration of the posterior. The sampler control option for adapt_delta was adjusted to 0.9 to allow greater exploration of the posterior distribution. We also avoided thinning the posterior distribution as a means of controlling autocorrelation between chains [@link2012].
+
+```{r}
+#| label: model_sampling
+#| include: false
+#| eval: false
+
+# Load the prepared data
+metabolism_standata <- readRDS("data/metabolism_standata.rds") 
+
+it <- 1000 # Number of iterations
+
+# --- Run Stan model to get draws parameters
+# Call the rstan package
+rstan_options(auto_write = TRUE)
+options(mc.cores = parallel::detectCores())
+
+# Set the seed for reproducibility
+proj_seed <- 56024
+
+### GPP model:
+metabolism_standata$y <- metabolism_standata$GPP
+which(is.na(metabolism_standata$E))
+
+# Run the Stan model
+GPP_stanfit <- stan(file = "stancode/metabolism_norm_ar1.stan", # Stan model for Occurrence Model
+                data = metabolism_standata,
+                iter = it,
+                chains = 4, 
+                seed = proj_seed,
+                verbose = F) 
+
+# Check the diagnostics of the fit
+diag <- as.data.frame(monitor(GPP_stanfit, warmup = 0, print = FALSE))
+num_divergent(GPP_stanfit)
+# diag_ESS <- diag[c("mean", "sd", "2.5%", "97.5%", "n_eff", "Bulk_ESS", "Tail_ESS", "Rhat")]
+
+# Check diagnostics
+min(diag$Bulk_ESS) # 705 - good!
+min(diag$Tail_ESS) # 698 - good!
+min(na.omit(diag$n_eff))    # 681 - good!
+max(diag$Rhat)     # 1.00707 - good!
+check_energy(GPP_stanfit) # 1.0507008 1.0882944 0.9560408 0.9724682 All close to 1 - good!
+
+GPP_draws <- rstan::extract(GPP_stanfit, inc_warmup = FALSE)
+
+saveRDS(GPP_draws, file = "data/GPP_draws.rds")
+
+
+### ER model
+metabolism_standata$y <- metabolism_standata$ER
+
+# Run the Stan model
+ER_stanfit <- stan(file = "stancode/metabolism_norm_ar1.stan", # Stan model for Occurrence Model
+                data = metabolism_standata,
+                iter = it,
+                chains = 4, 
+                seed = proj_seed,
+                verbose = F) 
+
+# Check the diagnostics of the fit
+diag <- as.data.frame(monitor(ER_stanfit, warmup = 0, print = FALSE))
+num_divergent(ER_stanfit)
+
+# diag_ESS <- diag[c("mean", "sd", "2.5%", "97.5%", "n_eff", "Bulk_ESS", "Tail_ESS", "Rhat")]
+
+# Check diagnostics
+min(diag$Bulk_ESS) # 751 - good!
+min(diag$Tail_ESS) # 811 - good!
+min(na.omit(diag$n_eff))    # 724 - good!
+max(diag$Rhat)     # 1.007545 - good!
+check_energy(ER_stanfit) # 1.1302628 0.9333168 1.1006249 1.0533148 All close to 1 - good!
+
+ER_draws <- rstan::extract(ER_stanfit, inc_warmup = FALSE)
+
+saveRDS(ER_draws, file = "data/ER_draws.rds")
+
+
+```
+
+## 4. Supplementary material and notes
+
+This section is intended to provide a summary of quality checks for each fitted model, and detailed information that may not be of use to the Flow MER 2.0 discipline leads, but will assist with future modelling and research outputs.
+
+### 4.1. S1: List of specified priors
+
+This section contains a description of the prior probability distributions defined for each parameter in the model. I refer to the measure of center as the location and spread of data as the scale; for the Gaussian probability distribution function, this refers to the mean and standard deviation respectively. For most non-centered hierarchical priors, I have separated the pooled means (i.e., global) from the unpooled means (i.e., group-level), in order to improve sampling efficiency. For Gaussian priors, I assumed that each group has a standard deviation of 1.
+
+#### 4.1.1. Main (fixed) effects
+
+The model contains 3 main effects: flow, as $\beta_{1j}$ associated with the covariate Q; light, as $\beta_{2j}$ associated with the covariate $L$, and temperature, as $\beta_{3,j}$, associated with the covariate T. Each were drawn from site-level non-centered hyperpriors with mean $\hat\beta$ for each of the covariates $\beta_{1j}$, $\beta_{2j}$ and $\beta_{3j}$ (henceforth refered to as set $m$), and untransformed naive site-level location $\tilde\beta_{m[j]}$. The transformed estimate for $\beta_m$ is given by the additive model of each site-level ($\tilde\beta_{m[j]}$) and global ($\hat\beta_m$) estimate:
+
+$$
+\begin{align}
+\beta_{m[j]} &= \hat\beta_m + \tilde\beta_{m[j]}  \\
+\tilde\beta_{m[j]} &\sim Normal(0,1) \\
+\hat\beta_{1,2,3} &\sim Normal(0,1) \\
+\alpha &\sim Normal(0,1)
+\end{align}
+$$
+
+#### 4.1.2. Random effects
+
+The effect of site ($\alpha_{site[k,j]}$) was modelled as a hierarchical prior, with a global hyperdistribution ($\hat\alpha_{site}$) governing the mean estimate across all site-specific means ($\tilde\alpha_{site[j]}$):
+
+$$
+\begin{align}
+\alpha_{site} &= \tilde\alpha_{site[j]} + \hat\alpha_{site} \\
+\tilde\alpha_{site[j]} &\sim Normal(0,1) \\
+\hat\alpha_{site} &\sim Normal(0,1) \\
+\end{align}
+$$
+
+#### 4.1.3. First-order autoregressive (AR1) model
+
+The expanded non-centered linear predictor for the AR1 model ($\mu$) is composed of three parts: (1) the naive (i.e., with no AR1 effect) linear estimate in the current state ($\tilde\mu_i$), (2) the difference between the previous state observation and estimate ($y_{i-1} - \mu_{i-1}$) weighted by the time-differential AR1 coefficient ($\phi$), and (3) the AR1-corrected estimate ($\mu$) that accounts for the autocorrelation between the current and previous observations.
+
+$$
+\begin{align}
+\tilde\mu_i &= \alpha + \beta_{1j} \cdot Q_i + \beta_{2j} \cdot L_i + \beta_{3j} \cdot T_i + \alpha^{site}_j \\
+\mu_{i-1} &= \alpha + \beta_{1j} \cdot Q_{i-1} + \beta_{2j} \cdot L_{i-1} + \beta_{3j} \cdot T_{i-1} + \alpha^{site}_j \\
+\mu_i &= \tilde\mu_i + \phi (y_{i-1} - \mu_{i-1})
+\end{align}
+$$
+
+The transformed parameter $\phi$ describes the time-differential autocorrelation between the current and previous observations, given by $(exp(-lambda * \delta_t)$, where $\delta_t$ is the time difference between the current and previous observations. The parameter $\lambda$ is a hyperparameter that controls the rate of decay of the autocorrelation, and is drawn from a half-normal distribution:
+
+$$
+\begin{align}
+\phi &= exp(-lambda * \delta_t) \\
+\lambda &\sim Half Normal(0, 1) \\
+\end{align}
+$$
+
+### 4.2. S2: Correlation between predictors
+
+In this model, correlation between light (L) and temperature (T) may influence the certainty of posterior estimates, introduce correlation between posterior regression coefficients for light and temperature, and bias marginal effects. In this section, I evaluate the correlation between the predictors in the model, and assess the potential for posterior multicollinearity.
+
+#### 4.2.1. GPP model
+
+There was high correlation observed between transformed predictor variables L and T (all sites cor \> 0.77, @fig-correlation_between_predictors). However, the posterior coefficient draws for L ($\beta_2$) and T ($\beta_3$) in the GPP model suggest low correlation (all sites' correlation greater than -0.40 and less than -0.18; @fig-correlation_between_estimates: A, C, E and G), indicating that correlations between the predictors do not strongly bias the posterior regression estimates for temperature and light (but there is some weak linear dependence).
+
+#### 4.2.2. ER model
+
+For ER, correlations between posterior estimates of L and T were moderate (all sites' correlations between -0.35 and -0.2; @fig-correlation_between_estimates: B, D, F and H). With respect to the GPP model, correlations in the ER model posterior estimates might explain the lower $R^2$ in the posterior predictive check (see 4.3 below), as well as inflated variances in the posterior regression estimates for L and T [see @fig-metabolism_estimates].
+
+#### 4.2.3. Conclusion
+
+High posterior correlation in the ER model has not influenced sampling stability (all $\hat{R}$ \< 1.01, minimum bulk and tail ESS \> 400), and the posterior predictive performance of each model suggested models were well calibrated and close to origin (see 4.3 below). Therefore, the influence of collinearity between predictors is likely limited to variance in the posterior estimates of T and L (which is supported by low $R^2$ in the posterior predictive check for ER - see @fig-posterior_predictive_accuracy below).
+
+```{r}
+#| label: fig-correlation_between_predictors
+#| fig-cap: "Correlation between predictors used for modelling Gross Primary Productivity and Ecosystem Respiration. The predictors are flow (Q), light (L) and temperature (T). Panels on the diagonal line show univariate density plots for each predictor. Panels in the lower triangle show pairwise scatterplots of each predictor pair. Each panel is coloured to represent different sites in the dataset (Red: Gowangardie, Purple: Rice's Weir, Green: McCoy's Bridge, Blue: Murchison). The correlation between L and T is high, indicating that these two predictors are correlated in the model. The correlation between Q and L is moderate, while the correlation between Q and T is low."
+#| fig-width: 8
+#| fig-height: 6
+#| echo: false
+#| warning: false
+
+metabolism_standata <- readRDS("data/metabolism_standata.rds")
+
+metabolism_standata$Site <- c("Murchison", "McCoy's Bridge", "Gowangardie", "Rice's Weir")[match(metabolism_standata$site_no, 4:1)]
+
+pred_vars <- data.frame(
+  time = metabolism_standata$time,
+  site_no = metabolism_standata$site_no,
+  site_codes = metabolism_standata$site_codes,
+  Site = metabolism_standata$Site,
+  Q = metabolism_standata$Q,
+  Temp = metabolism_standata$Temp,
+  L = metabolism_standata$L,
+  E = metabolism_standata$E
+)
+
+GGally::ggpairs(pred_vars[, c("Q", "Temp", "L")], ggplot2::aes(colour = as.factor(pred_vars$Site)))
+
+```
+
+```{r}
+#| label: fig-correlation_between_estimates
+#| fig-cap: "Correlation between posterior estimates of L and T in the model, given by the posterior draws of GPP and ER, for each site (Gowangardie, Rice's Weir, McCoy's Bridge, Murchison). The correlation between L and T is high, indicating that these two predictors are correlated in the model."
+#| fig-width: 8
+#| fig-height: 10
+#| echo: false
+#| warning: false
+
+metabolism_standata <- readRDS("data/metabolism_standata.rds")
+GPP_draws <- readRDS("data/GPP_draws.rds")
+ER_draws <- readRDS("data/ER_draws.rds")
+
+# Extract the posterior draws for GPP and ER
+GPP_L <- GPP_draws$beta_L
+GPP_T <- GPP_draws$beta_T
+
+# Extract the posterior draws for ER
+ER_L <- ER_draws$beta_L
+ER_T <- ER_draws$beta_T
+
+# Sitecode for reference
+site_codes <- metabolism_standata$site_codes
+site_no <- metabolism_standata$site_no
+
+site_code_table <- unique(data.frame(site_no = metabolism_standata$site_no, site_codes = metabolism_standata$site_codes))
+site_code_table$Site <- c("Murchison", "McCoy's Bridge", "Gowangardie", "Rice's Weir")[match(site_code_table$site_no, 4:1)]
+
+# plot raw posterior draws of T and L as x-y plot (to check for correlation)
+GPP_list <- list()
+
+for (i in 1:4){
+  df <- data.frame(
+    site_no = rep(site_code_table$site_no[i], times = length(GPP_L[,i])),
+    site_code = rep(site_code_table$site_codes[i], times = length(GPP_L[,i])),
+    Site = rep(site_code_table$Site[i], times = length(GPP_L[,i])),
+    response = rep("GPP", times = length(GPP_L[,i])),
+    beta_T = GPP_T[,i],
+    beta_L = GPP_L[,i]
+  )
+  GPP_list[[i]] <- df
+}
+
+GPP_df <- do.call(rbind, GPP_list)
+
+# ER beta_L and beta_T compilation:
+ER_list <- list()
+
+for (i in 1:4){
+  df <- data.frame(
+    site_no = rep(site_code_table$site_no[i], times = length(ER_L[,i])),
+    site_code = rep(site_code_table$site_codes[i], times = length(ER_L[,i])),
+    Site = rep(site_code_table$Site[i], times = length(ER_L[,i])),
+    response = rep("ER", times = length(ER_L[,i])),
+    beta_T = ER_T[,i],
+    beta_L = ER_L[,i]
+  )
+  ER_list[[i]] <- df
+}
+
+ER_df <- do.call(rbind, ER_list)
+
+# Plot them as a big plot:
+metabolism_beta_df <- rbind(GPP_df, ER_df)
+
+lo <- makeLayout(
+  cols = 2,
+  rows = 4)
+
+par(mar = c(2,2,1,1))
+
+l <- 0
+
+for (i in 1:4){
+  subset_GPP <- metabolism_beta_df[metabolism_beta_df$site_no == i & metabolism_beta_df$response == "GPP",]
+  subset_ER <- metabolism_beta_df[metabolism_beta_df$site_no == i & metabolism_beta_df$response == "ER",]
+  
+  l <- l + 1
+  
+  # GPP:
+  plot(subset_GPP$beta_L ~ subset_GPP$beta_T,
+       xlab = "", ylab = "")
+  title(main = paste0(LETTERS[l], ": ", subset_GPP$Site[i]), adj = 0.05)
+  title(main = "GPP", adj = 0.95)
+  title(main = paste0("cor: ", round(cor(subset_GPP$beta_L, subset_GPP$beta_T), 3)), line = -1, adj = 0.95, , col.main = "red")
+  
+  l <- l + 1
+  
+  # ER:
+  plot(subset_ER$beta_L ~ subset_ER$beta_T,
+       xlab = "", ylab = "")
+  title(main = paste0(LETTERS[l], ": ", subset_ER$Site[i]), adj = 0.05)
+  title(main = "ER", adj = 0.95)
+  title(main = paste0("cor: ", round(cor(subset_ER$beta_L, subset_ER$beta_T), 3)), line = -1, adj = 0.95, col.main = "red")
+}
+
+plot.new()
+title(ylab = "Temperature posterior draw (beta coefficient)", cex.lab = 1.5, line = -8)
+plot.new()
+title(xlab = "Light posterior draw (beta coefficient)", cex.lab = 1.5, line = -3)
+
+
+```
+
+### 4.3. S3: Posterior predictive accuracy
+
+The posterior predictive accuracy of the model was assessed by comparing the posterior predicted GPP and ER against the observed GPP and ER at four sites (Murchison, McCoy's Bridge, Gowangardie and Rice's Weir) in the Goulburn Basin, Victoria, Australia. The posterior predicted GPP and ER were calculated as the mean of the posterior draws, and the observed GPP and ER were extracted from the metabolism data. We used the method of model evaluation described by [@piñeiro2008], calibrating performance with predicted data as the predictor, and observed data as the response.
+
+#### 4.3.1. Posterior predictive accuracy of GPP
+
+The predictive accuracy of models fitted with GPP were generally high at all sites (R² \> 0.7, @fig-posterior_predictive_accuracy A, C, E and G). The intercept (α) for all sites was close to 0 (all within -0.08 to 0.24), indicating the location of the model estimate is close to the origin, and the slope (β) was close to 1 (all within 0.91 to 1.08), indicating that the model is well-calibrated.
+
+#### 4.3.2. Posterior predictive accuracy of ER
+
+The predictive accuracy of models fitted with ER were high at McCoy's Bridge (R² = 0.77, @fig-posterior_predictive_accuracy B) and Murchison (R² = 0.76, @fig-posterior_predictive_accuracy D), but were lower at both Rice's Weir (R² = 0.53, @fig-posterior_predictive_accuracy F) and Gowangardie (R² = 0.58, @fig-posterior_predictive_accuracy H). Similar to GPP, the intercept (α) for all sites was close to 0 (all within -0.6 to 0.53), indicating the location of the model estimate is close to the origin, and the slope (β) was generally close to 1 (all within 0.86 to 1.17), indicating that the model is generally well-calibrated.
+
+```{r}
+#| label: fig-posterior_predictive_accuracy
+#| fig-cap: "Posterior predictive accuracy of the model, given by the posterior predicted GPP and ER against the observed GPP and ER at four sites (Murchison, McCoy's Bridge, Gowangardie and Rice's Weir) in the Goulburn Basin, Victoria, Australia. In panels A, C, E and G, the points indicate the observed GPP on the x-axis, and the predicted mean posterior GPP on the y-axis. The red dashed line represents a curve with intercept (α) = 0 and slope (β) = 1, implying a perfect prediction."
+#| fig-width: 8
+#| fig-height: 10
+#| echo: false
+#| warning: false
+#| message: false
+
+
+### posterior predictive accuracy of the model
+
+# load draws and data
+
+GPP_draws <- readRDS("data/GPP_draws.rds")
+ER_draws <- readRDS("data/ER_draws.rds")
+metabolism_standata <- readRDS("data/metabolism_standata.rds")
+metabolism_data <- readRDS("data/metabolism_combined.rds")
+
+# Subset data to include only the relevant sites and years in most recent dataset
+metabolism_data <- metabolism_data[metabolism_data$SiteCode %in% c("BC", "BR", "MU", "MC"), ]
+metabolism_data <- metabolism_data[metabolism_data$Date > min(metabolism_data$Date[metabolism_data$SiteCode %in% c("BC", "BR")]), ]
+
+# Coerce data to sortable integers:
+metabolism_data$site_no <- as.integer(as.factor(metabolism_data$SiteCode))
+metabolism_data$time <- as.integer(as.factor(metabolism_data$Date))
+
+# Reorder by site and time:
+metabolism_data <- metabolism_data[order(metabolism_data$site_no, metabolism_data$time),]
+
+### GPP posterior-predictive check
+
+# Extract the posterior draws
+
+GPP_obs <- metabolism_standata$GPP
+GPP_pred <- apply(GPP_draws$y_pred, 2, mean)
+
+### ER posterior predictive check
+
+# Extract the posterior draws
+
+ER_obs <- metabolism_standata$ER
+ER_pred <- apply(ER_draws$y_pred, 2, mean)
+
+lo <- makeLayout(
+  cols = 2,
+  rows = 4)
+
+par(mar = c(2,2,1,1))
+
+l <- 0
+
+for (i in 1:4){
+  # Get the indices for the current site
+  site_indices <- which(metabolism_standata$site_no == i)
+  site_names <- unique(metabolism_data$Site[site_indices])
+  
+  # Correcting site names for plotting
+  site_names[site_names == "Broken Ck"] <- "Rice's Weir"
+  site_names[site_names == "Broken R"] <- "Gowangardie"
+  site_names[site_names == "McCoys"] <- "McCoy's Bridge"
+  
+  l <- l + 1
+  
+  # Plotting the posterior predicted vs observed GPP for each site
+  plot(GPP_obs[site_indices] ~ GPP_pred[site_indices], 
+       xlab = "", 
+       ylab = "")
+  abline(0, 1, col = "red", lty = 2)
+  title(main = paste(LETTERS[l], ": ", site_names), adj = 0.05)
+  title(main = "GPP", adj = 0.95)
+  title(main = paste("R² =", round(summary(lm(GPP_obs[site_indices] ~ GPP_pred[site_indices]))$r.squared, 2)), line = -1, adj = 0.05)
+  title(main = paste("α =", round(summary(lm(GPP_obs[site_indices] ~ GPP_pred[site_indices]))$coefficient[1], 2)), line = -2, adj = 0.05)
+  title(main = paste("β =", round(summary(lm(GPP_obs[site_indices] ~ GPP_pred[site_indices]))$coefficient[2], 2)), line = -3, adj = 0.05)
+  
+  l <- l + 1
+  
+  # Plotting the posterior predicted vs observed ER for each site
+  plot(ER_obs[site_indices] ~ ER_pred[site_indices], 
+       xlab = "", 
+       ylab = "")
+  abline(0, 1, col = "red", lty = 2)
+  title(main = paste(LETTERS[l], ": ", site_names), adj = 0.05)
+  title(main = "ER", adj = 0.95)
+  title(main = paste("R² =", round(summary(lm(ER_obs[site_indices] ~ ER_pred[site_indices]))$r.squared, 2)), line = -1, adj = 0.05)
+  title(main = paste("α =", round(summary(lm(ER_obs[site_indices] ~ ER_pred[site_indices]))$coefficient[1], 2)), line = -2, adj = 0.05)
+  title(main = paste("β =", round(summary(lm(ER_obs[site_indices] ~ ER_pred[site_indices]))$coefficient[2], 2)), line = -3, adj = 0.05)
+}
+
+plot.new()
+title(ylab = " Observed GPP or ER", line = -8, cex.lab = 1.5)
+plot.new()
+title(xlab = "Posterior predicted GPP or ER", line = -3, cex.lab = 1.5)
+
+
+
+```
+
+### 4.4. N1: Stan model changes
+
+The original Stan model provided to me did not satisfy convergence and efficiency diagnostics. Due to the centrality of the priors within the AR1 model, I was not able to directly translate the model to a non-centered parameterisation that would improve convergence and efficiency. I have instead decided to revise the model entirely in order to incorporate non-centered priors and declarations for parameters outside of $\mu$ where possible. The result is a model that is far more modular and intuitive (i.e., fixed and random effects are specified much like a standard linear model), though there are many more parameters declared and lines to read. Nonetheless, the new model should perform well for all future applications, and permit more complex model specifications should there be a need.
+
+## 5. References

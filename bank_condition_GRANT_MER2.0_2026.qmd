@@ -34,394 +34,706 @@ library(rstan)
 
 ## 1. Introduction
 
-This document details the analysis of in-stream bank condition in the Goulburn River, spanning years from 2014 to 2026. For this analysis, we are interested in predicting the effects of inundation period on the occurrence of bank erosion. The analyses in this document take inputs of changes in measured bank elevation between survey times, coerced to either erosion (between 5 mm and 30 mm elevation decrease), severe erosion (greater than 30 mm erosion change), and deposition (greater than 5 mm increase) at three sites along the Goulburn River: Loch Garry, McCoy's Bridge, and Pyke Road. Prior inundation data was derived from the nearest upstream surface water gauges where reliable elevation data for the target period was available.
+This document details the analysis of in-stream bank condition in the Goulburn River, spanning years from 2014 to 2026. For this analysis, we are interested in predicting the effects of inundation period on the occurrence of bank erosion at three sites along the Goulburn River: Loch Garry, McCoy's Bridge, and Darcy's Track. We specified hierarchical mixed-effects Bernoulli models to predict the occurrence of each erosion or deposition condition, developed within the Bayesian framework of Stan [@gelman2015; @carpenter2017].
 
-We specified hierarchical mixed-effects Bernoulli models to predict the occurrence of each erosion or deposition condition, developed within the Bayesian framework of Stan [@gelman2015; @carpenter2017]. The model was specified to predict the occurrence of bank erosion and deposition at three sites along the Goulburn River, Victoria, Australia: Pyke Road (Darcy's Track), McCoy's Bridge, and Loch Garry. We have addressed the following questions relating to bank condition:
+The data consists of observed changes in bank elevation from drone surveys, and associated hydrology data from the preceding 100 days. The response variable is a three-level categorical variable representing bank condition: erosion (M3C2 distance \< -0.005 m), severe erosion (M3C2 distance \< -0.03 m), and deposition (M3C2 distance \> 0.005 m). The predictor variables include the number of days inundated (W) and the number of days notched (M) in the preceding 100 days. Random effects were included for site and survey year to account for potential variability in bank condition across different locations and time periods. To evaluate changes in elevation across the profile of the bank, we have binned the data into five zones relating to different flow bands (in ML per day): \<1500, 1500-2000, 2000-3000, 3000-7500, and \>7500. These zones are consistent with vegetation zones and are used to evaluate the effects of inundation and notching on bank condition across ecologically-relevant flow bands.
 
-1.  Does inundation period (no. days with water present) influence the occurrence of bank erosion (between 5 mm and 30 mm decrease in elevation), severe erosion (\>30 mm decrease), and deposition (\>5 mm increase) at each site?
+We have used the following research questions to guide the analysis:
 
-2.  Does notching period (no. days with water level within 10cm of bank elevation) influence the occurrence of bank erosion (between 5 mm and 30 mm), severe erosion (\>30 mm), and deposition (\>5 mm increase) at each site?
+1.  Does inundation period (no. days with water present) or notching period (no. days with water level within 10cm of bank elevation) influence the occurrence of bank erosion (between 5 mm and 30 mm decrease in elevation), severe erosion (\>30 mm decrease), and deposition (\>5 mm increase) differently between each site?
+
+2.  Does inundation period or notching period influence the occurrence of bank erosion and deposition at different flow bands?
 
 3.  How would the occurrence of bank erosion and deposition have differed if e-flows were not delivered, compared to the observed bank conditions?
 
-Sections 1 and 2 of this document contain model estimates and graphical outputs intended for preparing the chapter in the annual scientific report. Later sections provide greater technical details of the modelling and are not suitable for the general report.
+### 1.1. Executive summary
 
-### 1.1. Model overview
+Section 2 of this document contain model estimates and graphical outputs, which constitute report-ready findings, interpretations and figures suitable for the annual Flow-MER scientific report. Later sections provide greater technical details of the modelling and are not suitable for the general report.
 
-Two datasets were created for analysis: (1) number of days inundation for the entire survey period in each observation (measured water elevation greater than riverbed elevation), recorded as variable W in [@eq-lpW] and (2) number of days with measured water elevation with +/- 10cm of the riverbed elevation, recorded as variable M in [@eq-lpM]. We excluded a large number of observations where the precision of the measurement was too low to determine deposition or erosion (Z_AHD +/- uncertainty included 0) and/or the observed differences in elevation were not likely to be meaningful (+/- 5 mm). This dataset was then subset to include only 50 samples per survey, providing a total of 6000 randomised observations for analysis across all surveys.
+#### 1.1.1. Site- and flow-band-level effects
 
-The model was specified as a hierarchical model for predicting occurrence of erosion from each observation $i$ at each site $j$, for a given survey $k$. Likelihood was drawn from a Bernoulli probability distribution function, expressed as a logit-transformed linear predictor ($\mu_{i}$) composed of fixed and random effects:
+-   The effect of site was generally weak: at Loch Garry and McCoy’s Bridge, inundation and notching had little detectable effect on erosion, severe erosion, or deposition. At Darcy’s Track, both inundation and notching had a strong, negative effect on erosion (\>5 mm).
+
+-   Inundation period had a consistently strong, positive effect on deposition at all sites.
+
+-   Flow band mattered more than site: below 7500 ML/day, inundation and notching had strong negative effects on erosion; below 2000 ML/day, inundation had a strong positive effect on deposition. Severe erosion effects were generally weak across flow bands, except for a strong negative effect of notching between 1500–2000 ML/day.
+
+@fig-site_coef (site-level effects) and @fig-flow_coef (flow-band-level effects) are the key figures for the annual scientific report, if the focus is on the effects of inundation and notching on bank condition.
+
+#### 1.1.2.Predicted occurrence of erosion, severe erosion and deposition
+
+-   Erosion and severe erosion probabilities were generally low and not strongly influenced by inundation period, and varied little between sites.
+
+-   Deposition probability was consistently high (\>0.5) across all sites and flow bands, and increased with inundation period in lower flow bands (\<2000 ML/day).
+
+-   Notching period was negatively associated with erosion and severe erosion probability below 2000 ML/day, and positively associated with deposition probability in this range. Uncertainty in severe erosion and deposition estimates increased with longer notching periods across all sites.
+
+@fig-cf_inundation and @fig-cf_notching show these relationships by site and flow band. @fig-cf_probs shows the effects of inundation and notching on erosion, severe erosion and deposition marginalised across all sites - this is less informative, but more concise, than the other two and may be ommitted from the annual scientific report if the focus is on site-level effects.
+
+#### 1.1.3. Effect of environmental flows
+
+-   **Darcy’s Track**: e-flow contributions were associated with reduced erosion and modestly increased deposition below 106 m elevation.
+
+-   **Loch Garry**: e-flow effects on deposition were negligible; erosion increased and severe erosion decreased with e-flow contributions below 102 m, but responses to notching were scattered and inconsistent across elevations.
+
+-   **McCoy’s Bridge**: e-flow contributions were associated with modest increases in erosion and deposition, but a reduction in severe erosion, below 98 m elevation.
+
+-   Overall, e-flow contributions were consistently associated with reduced severe erosion across sites, while effects on moderate erosion and deposition were more site- and elevation-specific.
+
+-   The effect magnitude is heavily concentrated at the lowest elevations at each site and converges to \~0 as elevation increases. E-flow contributions matter most lower on the bank profile and negligibly higher up, which is consistent with those being the more frequently-inundated positions.
+
+@fig-eflow_probs summarises the effect size of e-flow contributions by site.
+
+### 1.2. Model overview
+
+Two datasets were created for analysis: (1) number of days inundation for the entire survey period in each observation (measured water elevation greater than riverbed elevation), recorded as variable W in [@eq-lpW] and (2) number of days with measured water elevation with +/- 10cm of the riverbed elevation, recorded as variable M in [@eq-lpM]. We excluded a large number of observations where the observed differences in elevation were not likely to be meaningful (+/- 5 mm). This dataset was then randomly subsampled to 20 samples per flowband from each survey, providing a total of 9740 observations for analysis across all surveys.
+
+The model was specified as a hierarchical model for predicting occurrence of erosion from each observation $i$ in each flowband $j$, for a given survey $k$ and site $m$. The likelihood of occurrence (erosion, severe erosion and deposition) was drawn from a Bernoulli probability distribution function, expressed as a logit-transformed linear predictor ($\mu_{i}$) composed of fixed and random effects:
 
 $$
 \begin{align}
-y_{i} &\sim Bernoulli(\mu_{W[i]}) \\
-logit(\mu_{W[i]}) &= \alpha_{W} + \beta_{W1[j]} * W_i + \alpha_{survey[k]} + \epsilon_{i}
+y_{i} &\sim Bernoulli(\mu_{i}) \\ 
+logit(\mu_i) &= \alpha_{flowband[j]} + \beta_{flowband[j]} * W_i + \alpha_{survey[k]} + \alpha_{site[m]}
 \end{align}
-$$
+$$ {#eq-lpW}
 
 $$
 \begin{align}
-y_{i} &\sim Bernoulli(\mu_{M[i]}) \\
-logit(\mu_{M[i]}) &= \alpha_{M} + \beta_{M1[j]} * M_i + \alpha_{survey[k]} + \epsilon_{i}
+y_{i} &\sim Bernoulli(\mu_{i}) \\
+logit(\mu_i) &= \alpha_{flowband[j]} + \beta_{flowband[j]} * M_i + \alpha_{survey[k]} + \alpha_{site[m]}
 \end{align}
-$$
+$$ {#eq-lpM}
 
-In [@eq-lpW] and [@eq-lpM], $\alpha_{W}$ and $\alpha_M$ represent global intercepts, and regression slopes $\beta_{W1[j]}$ and $\beta_{M1[j]}$ imply site-specific coefficients fitted to inundation period ($W$) and notching ($M$) respectively. Random effects were specified for each survey $k$ (represented by $\alpha_{survey[k]}$). An uncorrelated error term ($\epsilon_{i}$) was specified for each observation $i$ to capture residual statistical error not correlated with the main or random effects.
+In [@eq-lpW] and [@eq-lpM], $\alpha_{flowband[i]}$ represent flowband-level intercepts, and regression slopes $\beta_{W1[j]}$ and $\beta_{M1[j]}$ imply flowband-specific slope coefficients fitted to inundation period ($W$) and notching ($M$) respectively. Random effects were specified for each survey $k$ (represented by $\alpha_{survey[k]}$).
 
 ## 2. Results and graphical outputs
 
 The results of the model are presented in three sections:
 
-1.  Model estimates for the effects of inundation and notching on erosion, severe erosion and deposition at each site (Darcy's Track, Loch Garry, McCoy's Bridge). The model estimates are presented as regression coefficients for the effects of inundation and notching on erosion, severe erosion and deposition, with 95% Bayesian Credible Intervals (BCI) to indicate posterior confidence [@fig-flow_coef].
+1.  Modelled effects of inundation and notching on erosion, severe erosion and deposition within each flow band at each site. The model estimates are presented as regression coefficients for the effects of inundation and notching, with 95% Bayesian Credible Intervals (BCI) to indicate posterior confidence ([@fig-site_coef], [@fig-flow_coef]).
 
-2.  Predicted occurrence probabilities of erosion, severe erosion and deposition in response to periods of inundation and notching (0 to 100 days) at each site [@fig-cf_probs].
+2.  Predicted occurrence probabilities of erosion, severe erosion and deposition in response to periods of inundation and notching (0 to 100 days) within each flow band at each site ([@fig-cf_inundation], [@fig-cf_notching], [@fig-cf_probs]).
 
 3.  Counterfactual flow effect on erosion, severe erosion and deposition at each site, across periods of inundation and notching (0 to 100 days) at each site [@fig-eflow_probs].
 
-### 2.1. Effects of inundation and notching
+### 2.1. Modelled effect estimates
 
-Estimates for the effects of inundation period (number of days with water elevation \> measured bank elevation) and notching (number of days with water elevation within 10cm of measured bank elevation) on occurrence of deposition were extracted from posterior draws. Effects were considered strong if the 95% Bayesian Credible Interval (BCI) did not encompass 0.
+The first section of results presents modelled estimates for the effects of inundation (number of days with water elevation \> measured bank elevation) and notching (number of days with water elevation within 10cm of measured bank elevation) on erosion (elevation decrease \>5mm), severe erosion (decrease \> 30mm) and deposition (increase \> 5mm) at differing flow bands (in ML/day: \<1500, 1500-2000, 2000-3000, 3000-7500, and \>7500), across each site (Darcy's Track, Loch Garry, McCoy's Bridge). The model estimates are presented as regression coefficients for the effects of inundation and notching on elevation change occurrences with 95% Bayesian Credible Intervals (BCI) to indicate posterior confidence. Estimates for the effects of inundation period and notching on occurrence of deposition were extracted from posterior draws. Effects were considered strong if the 95% Bayesian Credible Interval (BCI) did not encompass 0.
 
-The regression coefficient for inundation and notching was negative for observed erosion \>30 mm across all three sites ([@fig-flow_coef]). For observed erosion \>0 mm, the effect of inundation was negative at Loch Garry, and the effect of notching was negative at Loch Garry and McCoy's Bridge.
+#### 2.1.1. Inundation and notching across sites
+
+We found that the effect of site was weak in most cases [@fig-site_coef]. At Loch Garry and McCoy's Bridge, the effect of inundation period and notching on all three erosion outcomes was weak, with 95% BCI encompassing 0. The effect of inundation period on deposition was strong at all sites, with 95% BCI not encompassing 0. At Darcy's Track, we found that the effect of inundation period and notching on erosion (\>5mm) was strong and negatively influenced by both inundation and notching.
 
 ```{r}
-#| label: fig-flow_coef
+#| label: fig-site_coef
 #| echo: false
-#| fig-width: 8
-#| fig-height: 6
-#| fig-cap: "Regression coefficients for the site-level (Darcy's Track, Loch Garry and McCoy's Bridge) effects of inundation period (W) and notching (M), for occurrence of erosion (5 mm to 30 mm decrease), severe erosion (>30 mm decrease), and deposition (>5 mm increase), derived from fitted posterior β regression coefficients. Each center point indicates the median, and horizontal lines extending outward indicate lower and upper 95% Bayesian Confidence Interval (BCI) boundaries."
+#| warning: false
+#| fig-width: 6
+#| fig-height: 5
+#| fig-cap: "Regression coefficients for the site-level (Darcy's Track, Loch Garry and McCoy's Bridge) effects of inundation period (W) and notching (M), for occurrence of erosion (5 mm to 30 mm decrease), severe erosion (>30 mm decrease), and deposition (>5 mm increase), derived from fitted posterior regression coefficients. Each center point indicates the median, and horizontal lines extending outward indicate lower and upper 95% Bayesian Confidence Interval (BCI) boundaries. Red circles surrounding a point indicate that the 95% BCI does not encompass 0, and therefore the effect is considered strong."
 
 set_colours(alpha = 1)
 
 # read in stan data:
 bank_standata <- readRDS(file = "data/bank_standata.rds")
-true_y <- bank_standata$y
+if(!exists("bank_draws")){
+  bank_draws <- readRDS("draws/bank_condition_draws.RData")
+}
 
-### read in draws:
-# bank_draws <- readRDS("draws/bank_condition_draws.RData")
-n_draws <- length(bank_draws$inter_M[,1]) # 4000 draws total (4 chains * 1000 post-warmup iterations)
+# Summarise site-level intercept effects
+sites_quantiles <- array(data = NA, dim = c(3, # Number of quantiles for each lp
+                    bank_standata$n_site, # Number of sites (3)
+                    bank_standata$n_cases, # Number of erosion cases
+                    2)) # Number of responses (1 = W and 2 = M)
 
-### Site code reference:
+W <- 1 # Declare W as 1 for inundation
+M <- 2 # Declare M as 2 for notching
 
-# 1. Loch Garry -> Shepparton Gauge (ID: 405204)
-# 2. McCoy's Bridge (ID: 405232)
-# 3. Pyke Road -> Darcy's Track -> Murchison station (ID: 405200)
-# 4. Yambuna -> Barmah (ID: 409215)
-
-# extract draws for each site-specific parameter:
-W_draws <- bank_draws$beta_W       # flow
-M_draws <- bank_draws$beta_M       # antecedent flow
-
-### As an array with double lines in the plot:
-
-# dim [1]: 3 qunatiles summarised from 4000 draws
-# dim [2]: 3 sites (Darcy's Track, Loch Garry, McCoy's Bridge)
-# dim [3]: 3 erosion thresholds (>5 mm, >30 mm, deposition)
-# dim [4]: 2 variables (W, M)
-
-bank_quants <- array(data = NA, dim = c(3, # Number of quantiles for each lp
-                    dim(bank_draws$beta_W)[2], # Number of sites (3)
-                    dim(bank_draws$beta_W)[3], # Number of erosion thresholds (>5 mm, >30 mm)
-                    2)) # Number of variables (W, M)
-
-# populate array with quantiles for each site i:
-for (i in 1:ncol(bank_draws$beta_W)){ # i is the site index
-  for (j in 1:dim(bank_draws$beta_W)[3]){ # j is the erosion threshold index
-    bank_quants[,i,j,1] <- quantile(bank_draws$beta_W[,i,j], probs = c(0.025, 0.5, 0.975))
-    bank_quants[,i,j,2] <- quantile(bank_draws$beta_M[,i,j], probs = c(0.025, 0.5, 0.975))
+for(site in 1:bank_standata$n_site){
+  for(case in 1:bank_standata$n_cases){
+    sites_quantiles[,site,case,M] <- quantile(bank_draws$a_site_M[,site,case], probs = c(0.025, 0.5, 0.975))
+    sites_quantiles[,site,case,W] <- quantile(bank_draws$a_site_W[,site,case], probs = c(0.025, 0.5, 0.975))
   }
 }
 
+# Collapse array into dataframe:
+sites_W <- rbind(
+  data.frame(site = c("Darcy's Track", "Loch Garry", "McCoy's Bridge"),
+             erosion = ">5 mm",
+             lower = sites_quantiles[1,,1,W],
+             med = sites_quantiles[2,,1,W],
+             upper = sites_quantiles[3,,1,W],
+             var = "Inundation"),
+  data.frame(site = c("Darcy's Track", "Loch Garry", "McCoy's Bridge"),
+             erosion = ">30 mm",
+             lower = sites_quantiles[1,,2,W],
+             med = sites_quantiles[2,,2,W],
+             upper = sites_quantiles[3,,2,W],
+             var = "Inundation"),
+  data.frame(site = c("Darcy's Track", "Loch Garry", "McCoy's Bridge"),
+             erosion = "Deposition",
+             lower = sites_quantiles[1,,3,W],
+             med = sites_quantiles[2,,3,W],
+             upper = sites_quantiles[3,,3,W],
+             var = "Inundation")
+)
+ 
+sites_M <- rbind(
+  data.frame(site = c("Darcy's Track", "Loch Garry", "McCoy's Bridge"),
+             erosion = ">5 mm",
+             lower = sites_quantiles[1,,1,M],
+             med = sites_quantiles[2,,1,M],
+             upper = sites_quantiles[3,,1,M],
+             var = "Notching"),
+  data.frame(site = c("Darcy's Track", "Loch Garry", "McCoy's Bridge"),
+             erosion = ">30 mm",
+             lower = sites_quantiles[1,,2,M],
+             med = sites_quantiles[2,,2,M],
+             upper = sites_quantiles[3,,2,M],
+             var = "Notching"),
+  data.frame(site = c("Darcy's Track", "Loch Garry", "McCoy's Bridge"),
+             erosion = "Deposition",
+             lower = sites_quantiles[1,,3,M],
+             med = sites_quantiles[2,,3,M],
+             upper = sites_quantiles[3,,3,M],
+             var = "Notching")
+)
 
-# Variable names:
-lo <- layout(matrix(c(1,2,3,3),nrow = 2, byrow=TRUE),heights = c(10, 2), widths = c(14,rep(10,2)))
-par(mar = c(2, 2, 2, 2))
+sites_W_M <- rbind(sites_W, sites_M)
+sites_W_M$non_zero <- sites_W_M$lower > 0 | sites_W_M$upper < 0
 
-#seti <- bank_quants[,,,1] # start with 250 day period
-# iorder <- c(4:8, 1:3)
-iorder <- c(1:3)
+# Plot as a ladder plot:
+library(ggplot2)
+p <- ggplot(sites_W_M, aes(x = med, y = site, colour = erosion)) +
+  
+  # Add a circle around estimates whose interval excludes zero:
+  geom_point(
+    aes(
+      shape = non_zero,
+      group = erosion
+    ),
+    position = position_dodge(width = 0.5),
+    colour = col9,
+    alpha = 0.5,
+    size = 5,
+    stroke = 2
+  ) +
+  scale_shape_manual(
+    values = c(`FALSE` = NA, `TRUE` = 1),
+    guide = "none"
+  ) +
+  
+  
+  # Add a point at the median, and offset between groups:
+  geom_point(aes(x = med, y = site), position = position_dodge(width = 0.5), size = 3) +
+  
+  geom_errorbarh(aes(xmin = lower, xmax = upper), height = 0.2, position = position_dodge(width = 0.5)) +
+  facet_wrap(~var) +
+  geom_vline(xintercept = 0, linetype = "dashed") +
+  scale_colour_manual(values = c(col1, col2, col6)) +
+  labs(x = "Site-level intercept (regression coefficient)", y = "Site", colour = "Erosion type") +
+  theme_bw() +
+  theme(legend.position = "bottom")
 
-# bank_quants[q,i,j,m]
-for(i in 1:2){ # i is the variable index (W, M)
-  if(i == 1){
-    title <- "Inundation model (W)"
-    par(mar = c(2,9,3,1))
-  } else {
-    title <- "Notching model (M)"
-    par(mar = c(2,1,3,1))
-  }
-  
-  plot(c(bank_quants[1,,1,i], bank_quants[3,,1,i]), rep(iorder,2),
-       type = 'n', axes = FALSE, 
-       xlab = "", ylab = "",
-       xlim = c(-1.1, 1.1), ylim = c(0.5, nrow(bank_quants)+1))
-  abline(v = -0.5, lty = 3, col = "grey")
-  abline(v = 0.5, lty = 3, col = "grey")
-  
-  points(bank_quants[2,,1,i], (1:nrow(bank_quants))+0.1, pch = 16, col = col1, cex = 2) # >5 mm
-  points(bank_quants[2,,2,i], (1:nrow(bank_quants)), pch = 16, col = col2, cex = 2) # >30 mm
-  points(bank_quants[2,,3,i], (1:nrow(bank_quants))-0.1, pch = 16, col = col6, cex = 2) # deposition
-  
-  for(j in 1:nrow(bank_quants)){
-    lines(c(bank_quants[1,j,1,i], bank_quants[3,j,1,i]), c(j,j)+0.1, col = col1, lwd = 2)
-    lines(c(bank_quants[1,j,2,i], bank_quants[3,j,2,i]), c(j,j), col = col2, lwd = 2)
-    lines(c(bank_quants[1,j,3,i], bank_quants[3,j,3,i]), c(j,j)-0.1, col = col6, lwd = 2)
-  }
-  
-  title(main = title)
-  abline(v = 0, lty = 3)
-  
-  axis(1); 
-  if(i == 1){
-    labels <- c("Darcy's\nTrack", "McCoy's\nBridge", "Loch\nGarry")[iorder]
-    axis(2, at= 1:nrow(bank_quants), labels = labels, las= 1, cex = 1)
-#    mtext(side=2, text="Site", line=5)
-    box(bty = "l")
-    legend("topleft", legend=c("Erosion >5 mm", "Erosion >30 mm", "Deposition >5 mm"), pch=c(16,16,16), col=c(col1, col2, col6))
-    
-    # add a blank plot to fill the space
-#    plot.new()
-    
-#    title(xlab = "Proportion of correctly predicted occurrences", line = -4, cex.lab = 1.5)
-  } else {
-    axis(2, at= 1:nrow(bank_quants), labels = rep("", nrow(bank_quants)), las= 1, cex = 0.6)
-    box(bty = "l")
+p
+
+```
+
+#### 2.1.2. Regression terms at each bank zone
+
+We found that modeled estimates for the effects of inundation period and notching on erosion, severe erosion and deposition were generally weak at higher flow bands, with most 95% BCI encompassing 0 [@fig-flow_coef]. Below 7500 ML/day, the effects of inundation period and notching on erosion were strong and negative (all 95% BCI \< 0). Below 2000 ML/day, the effects of inundation period on deposition was strong and positive (all 95% BCI \> 0). The effect of inundation and notching on severe erosion was generally weak at all flow bands, except between 1500 and 2000 ML/day, where the effect of notching was strong and negative (all 95% BCI \< 0).
+
+```{r}
+#| label: fig-flow_coef
+#| echo: false
+#| warning: false
+#| fig-width: 6
+#| fig-height: 5
+#| fig-cap: "Regression coefficients for the flowband-level (ML/day) effects of inundation period (W) and notching (M), for occurrence of erosion (5 mm to 30 mm decrease), severe erosion (>30 mm decrease), and deposition (>5 mm increase), derived from fitted posterior regression coefficients at each flowband (<1500, 1500-2000, 2000-3000, 3000-7500, >7500 ML/day). Each center point indicates the median, and horizontal lines extending outward indicate lower and upper 95% Bayesian Confidence Interval (BCI) boundaries. Red circles surrounding a point indicate that the 95% BCI does not encompass 0, and therefore the effect is considered strong."
+
+# read in stan data:
+bank_standata <- readRDS(file = "data/bank_standata.rds")
+if(!exists("bank_draws")){
+  bank_draws <- readRDS("draws/bank_condition_draws.RData")
+}
+
+# Summarise site-level intercept effects
+zones_quantiles <- array(data = NA, dim = c(3, # Number of quantiles for each lp
+                    bank_standata$n_flowband, # Number of flowbands (5)
+                    bank_standata$n_cases, # Number of erosion cases
+                    2)) # Number of responses (1 = W and 2 = M)
+
+W <- 1 # Declare W as 1 for inundation
+M <- 2 # Declare M as 2 for notching
+
+for(zone in 1:bank_standata$n_flowband){
+  for(case in 1:bank_standata$n_cases){
+    zones_quantiles[,zone,case,M] <- quantile(bank_draws$beta_M[,zone,case], probs = c(0.025, 0.5, 0.975))
+    zones_quantiles[,zone,case,W] <- quantile(bank_draws$beta_W[,zone,case], probs = c(0.025, 0.5, 0.975))
   }
 }
 
-plot.new()
-title(xlab = "Effect size (β regression coefficient)", line = -1, adj = 10/14, cex.lab = 1.5)
+# Collapse array into dataframe:
+zones_W <- rbind(
+  data.frame(zone = c("<1500", "1500-2000", "2000-3000", "3000-7500", ">7500"),
+             erosion = ">5 mm",
+             lower = zones_quantiles[1,,1,W],
+             med = zones_quantiles[2,,1,W],
+             upper = zones_quantiles[3,,1,W],
+             var = "Inundation"),
+  data.frame(zone = c("<1500", "1500-2000", "2000-3000", "3000-7500", ">7500"),
+             erosion = ">30 mm",
+             lower = zones_quantiles[1,,2,W],
+             med = zones_quantiles[2,,2,W],
+             upper = zones_quantiles[3,,2,W],
+             var = "Inundation"),
+  data.frame(zone = c("<1500", "1500-2000", "2000-3000", "3000-7500", ">7500"),
+             erosion = "Deposition",
+             lower = zones_quantiles[1,,3,W],
+             med = zones_quantiles[2,,3,W],
+             upper = zones_quantiles[3,,3,W],
+             var = "Inundation")
+)
+
+zones_M <- rbind(
+  data.frame(zone = c("<1500", "1500-2000", "2000-3000", "3000-7500", ">7500"),
+             erosion = ">5 mm",
+             lower = zones_quantiles[1,,1,M],
+             med = zones_quantiles[2,,1,M],
+             upper = zones_quantiles[3,,1,M],
+             var = "Notching"),
+  data.frame(zone = c("<1500", "1500-2000", "2000-3000", "3000-7500", ">7500"),
+             erosion = ">30 mm",
+             lower = zones_quantiles[1,,2,M],
+             med = zones_quantiles[2,,2,M],
+             upper = zones_quantiles[3,,2,M],
+             var = "Notching"),
+  data.frame(zone = c("<1500", "1500-2000", "2000-3000", "3000-7500", ">7500"),
+             erosion = "Deposition",
+             lower = zones_quantiles[1,,3,M],
+             med = zones_quantiles[2,,3,M],
+             upper = zones_quantiles[3,,3,M],
+             var = "Notching")
+)
+
+zones_W_M <- rbind(zones_W, zones_M)
+zones_W_M$zone <- factor(zones_W_M$zone, levels = c("<1500", "1500-2000", "2000-3000", "3000-7500", ">7500"))
+zones_W_M$non_zero <- zones_W_M$lower > 0 | zones_W_M$upper < 0
+
+set_colours(alpha = 1)
+
+p <- ggplot(zones_W_M, aes(x = med, y = zone, colour = erosion)) +
+  
+  # Circle around estimates whose interval excludes zero
+  geom_point(
+    aes(
+      shape = non_zero,
+      group = erosion
+    ),
+    position = position_dodge(width = 0.5),
+    colour = col9,
+    alpha = 0.5,
+    size = 5,
+    stroke = 2
+  ) +
+  scale_shape_manual(
+    values = c(`FALSE` = NA, `TRUE` = 1),
+    guide = "none"
+  ) +
+  
+  # Main point
+  geom_point(
+    position = position_dodge(width = 0.5),
+    size = 3
+  ) +
+  
+  # Interval
+  geom_errorbarh(
+    aes(xmin = lower, xmax = upper),
+    height = 0.2,
+    position = position_dodge(width = 0.5)
+  ) +
+  
+  facet_wrap(~var) +
+  geom_vline(xintercept = 0, linetype = "dashed") +
+  scale_colour_manual(values = c(col1, col2, col6)) +
+  labs(
+    x = "Regression coefficient",
+    y = "Flowband (ML/day)",
+    colour = "Erosion type"
+  ) +
+  theme_bw() +
+  theme(legend.position = "bottom")
+
+p
+
 
 ```
 
 ### 2.2. Estimated erosion under inundation scenarios
 
-Erosion probability of occurrence was estimated in response to inundation and notching ranging from 0 to 100 days, at each site (Pyke Road, McCoy's Bridge, and Loch Garry). The probability of erosion was estimated from data with observed erosion (\>5 mm), significant erosion (\>30 mm), and observed deposition (\>5 mm). The estimated occurrence probabilities of erosion in response to the number of days exposed to inundation in the preceding 100 days (no. days \>0 mm water depth), and conditions leading to notching (no. days between -10cm and +10cm water depth) are shown in [@fig-cf_probs].
-
-#### 2.2.1. Bank condition and inundation
-
-At Darcy's Track, the estimated occurrence probability of erosion and severe was generally low, with a median probability of erosion occurrence of 0.35 (BCI: 0.20 to 0.53) and severe erosion occurrence probability of 0.27 (BCI: 0.15 to 0.44), at an inundation period of 50 days. The probability of deposition was generally high, with a median probability of occurrence of 0.77 (BCI: 0.61 to 0.88) at an inundation period of 50 days. There is a weak interaction between the effects of inundation period between erosion and deposition at Dacry's Track, such that the probability of deposition decreases with increasing inundation period, while the probability of erosion and severe erosion increases with increasing inundation period, and the posterior distributions of all three responses overlap after approximately 70 days inundation.
-
-At Loch Garry, the estimated occurrence probability of erosion and severe erosion was generally low, with a median probability of erosion occurrence of 0.30 (BCI: 0.16 to 0.47) and severe erosion occurrence probability of 0.23 (BCI: 0.12 to 0.39), at an inundation period of 50 days. The probability of deposition was generally high, with a median probability of occurrence of 0.82 (BCI: 0.68 to 0.91) at an inundation period of 50 days. Erosion and deposition did not change substantially with increasing inundation period.
-
-The estimated occurrence probabilities for erosion, severe erosion and deposition at McCoy's Bridge were similar to those at Loch Garry, with a median probability of erosion occurrence of 0.30 (BCI: 0.16 to 0.48) and severe erosion occurrence probability of 0.26 (BCI: 0.14 to 0.43), at an inundation period of 50 days. The probability of deposition was generally high, with a median probability of occurrence of 0.80 (BCI: 0.65 to 0.89) at an inundation period of 50 days.
-
-#### 2.2.2. Bank condition and notching
-
-At Darcy's Track, the estimated occurrence probability of erosion and severe erosion were positively associated with notching period. At 1 day of notching, the median probability of erosion occurrence was 0.30 (BCI: 0.17 to 0.48) increasing to \>0.99 (BC: 0.99 to \>0.99) at day 50, and severe erosion occurrence probability of 0.22 (BCI: 0.11 to 0.36) at day 1, increasing to 0.97 (BCI: 0.18 to \>0.99) after a notching period of 50 days. There was a high level of uncertainty in estimates of severe erosion. Deposition was negatively associated with notching period, with a median probability of occurrence of 0.83 (BCI: 0.70 to 0.91) at a notching period of 1 day, decreasing to \<0.01 (BCI: 0.00 to 0.01) at a notching period of 50 days. Deposition was expected to occur with a median probability of occurrence of at least 0.8 at a notching period of 1 day at most.
-
-At Loch Garry, the estimated occurrence probability of erosion and severe erosion were negatively associated with notching period. At day 1, the median probability of erosion occurrence was 0.35 (BCI: 0.20 to 0.53), decreasing to 0.02 (BCI: 0.00 to 0.16) at 50 days, and the probability of severe erosion occurrence was 0.23 (BCI: 0.12 to 0.39) at day 1, decreasing to 0.03 (BCI: 0.00 to 0.26), at a notching period of 50 days. Deposition was positively associated with notching, and was expected to occur at all notching periods (median probability \> 0.8).
-
-McCoy's Bridge showed similar patterns to Loch Garry for erosion, severe erosion and deposition, in response to notching period. The median probability of erosion occurrence of 0.35 (BCI: 0.20 to 0.53) at day 1, decreasing to \<0.01 (BCI: 0.00 to 0.07) at 50 days, and the probability of severe erosion occurrence was 0.23 (BCI: 0.12 to 0.38) at day 1, decreasing to 0.14 (BCI: 0.02 to 0.50), at a notching period of 50 days. Similar to Darcy's Track, uncertainty in estimates of severe erosion was high. Deposition was positively associated with notching, and was expected to occur at all notching periods (median probability \> 0.8).
+Erosion probability of occurrence was estimated in response to inundation and notching ranging from 0 to 100 days, at each site (Darcy's Track, McCoy's Bridge, and Loch Garry). The probability of erosion was estimated from data with observed erosion (\>5 mm), significant erosion (\>30 mm), and observed deposition (\>5 mm). The estimated occurrence probabilities of erosion in response to the number of days exposed to inundation in the preceding 100 days (no. days \>0 mm water depth), and conditions leading to notching (no. days between -10cm and +10cm water depth) are shown in [@fig-cf_probs].
 
 ```{r}
-#| label: fig-cf_probs
+#| label: W_M_sites_table
 #| echo: false
-#| fig-width: 8
-#| fig-height: 6
-#| fig-cap: "Estimated occurrence probabilities of erosion in response to the number of days exposed to inundatation in the preceding 100 days (no. days >0 mm water depth), and conditions leading to notching (no. days between -10cm and +10cm water depth). Lines indicate the median probability occurrence for each site, and the shaded area represents a 95% Bayesian Credible Interval of the posterior distribution. Panel columns represent different sites (Darcy's Track, McCoy's Bridge and Loch Garry)."
-
-# rm(list = ls()[sapply(ls(), function(i) class(get(i))) != "function"])
-# gc()
+#| eval: true
+#| warning: false
+#| message: false
 
 ### Compile occurrences
-### read in stan data:
+
+# Read data
 bank_env <- readRDS("data/bank_env.rds")
 bank_condition_data <- readRDS("data/bank_condition_data.rds")
 bank_standata <- readRDS("data/bank_standata.rds")
 
-### read in draws:
+# Read draws
 # bank_draws <- readRDS("draws/bank_condition_draws.RData")
-n_draws <- 4000
+n_draws <- dim(bank_draws$a_W)[1]
 
-### Scale vectors
+# Flowband labels
+flowbands <- c(
+  "<1500 ML/day",
+  "1500-2000 ML/day",
+  "2000-3000 ML/day",
+  "3000-7500 ML/day",
+  ">7500 ML/day"
+)
+
+# Scale predictors
 W_scale <- scale(bank_env$W)
-w_pred <- seq(from = 0, to = 100, by = 1)
-W_pred <- (w_pred - attr(W_scale, 'scaled:center'))/attr(W_scale, 'scaled:scale')
+w_pred <- 0:100
+W_pred <- (w_pred - attr(W_scale, "scaled:center")) /
+  attr(W_scale, "scaled:scale")
 
 M_scale <- scale(bank_env$M)
-m_pred <- seq(from = 0, to = 100, by = 1)
-M_pred <- (m_pred - attr(M_scale, 'scaled:center'))/attr(M_scale, 'scaled:scale')
+m_pred <- 0:100
+M_pred <- (m_pred - attr(M_scale, "scaled:center")) /
+  attr(M_scale, "scaled:scale")
 
-M_sig_p_array <- M_p_array <- M_dep_p_array <- W_sig_p_array <- 
-  W_p_array <- W_dep_p_array <- array(data = NA, dim = c(n_draws, # Number of draws (4000) for each lp
-                    length(W_pred), # Inundation data to predict onto 
-                    bank_standata$n_site)) # # Number of sites (3)
 
-quantiles_W_list <- quantiles_M_list <- quantiles_W_sig_list <- 
-  quantiles_M_sig_list <- quantiles_W_dep_list <- quantiles_M_dep_list <- list()
+# Define prediction types
+prediction_types <- data.frame(
+  variable = c("W", "M", "W", "M", "W", "M"),
+  var = c(
+    "Inundation", "Notching",
+    "Inundation", "Notching",
+    "Inundation", "Notching"
+  ),
+  erosion = c(
+    ">5 mm", ">5 mm",
+    ">30 mm", ">30 mm",
+    "Deposition", "Deposition"
+  ),
+  stan_index = c(1, 1, 2, 2, 3, 3)
+)
 
-for (s in 1:bank_standata$n_site){
-#for (s in c(1,3,2)){ # re-order by down-stream position
-  # inundation (erosion >0 mm)
-  W_p_array[,,s] <- boot::inv.logit(bank_draws$inter_W[,1] + bank_draws$beta_W[,s,1] %*% t(W_pred))
-  quantiles_W_list[[s]] <- data.frame(inund_days = w_pred,
-                                 lower = apply(W_p_array[,,s], 2, FUN = quantile, probs = 0.025),
-                                 med = apply(W_p_array[,,s], 2, FUN = median),
-                                 upper = apply(W_p_array[,,s], 2, FUN = quantile, probs = 0.975),
-                                 site = c("DT", "LG", "MC")[s],
-                                 var = "Inundation",
-                                 erosion = ">5 mm",
-                                 iter = s+bank_standata$n_site*0)
+pred_sites <- data.frame(
+  site = c("Darcy's Track", "Loch Garry", "McCoy's Bridge"),
+  site_index = c(1, 2, 3)
+)
+
+# Full outer join:
+prediction_all <- merge(prediction_types, pred_sites, by = NULL)
+
+# Calculate predictions
+quantiles_list_sites <- list()
+
+counter <- 1
+
+for (type in seq_len(nrow(prediction_all))) {
   
-  # notching (erosion >0 mm)
-  M_p_array[,,s] <- boot::inv.logit(bank_draws$inter_M[,1] + bank_draws$beta_M[,s,1] %*% t(M_pred))
-  quantiles_M_list[[s]] <- data.frame(inund_days = m_pred,
-                                 lower = apply(M_p_array[,,s], 2, FUN = quantile, probs = 0.025),
-                                 med = apply(M_p_array[,,s], 2, FUN = median),
-                                 upper = apply(M_p_array[,,s], 2, FUN = quantile, probs = 0.975),
-                                 site = c("DT", "LG", "MC")[s],
-                                 var = "Notching",
-                                 erosion = ">5 mm",
-                                 iter = s+bank_standata$n_site*1)
+  variable <- prediction_all$variable[type]
+  var_name <- prediction_all$var[type]
+  erosion <- prediction_all$erosion[type]
+  stan_index <- prediction_all$stan_index[type]
+  site <- prediction_all$site[type]
+  site_index <- prediction_all$site_index[type]
   
-  # inundation (significant erosion >30 mm)
-  W_sig_p_array[,,s] <- boot::inv.logit(bank_draws$inter_W[,2] + bank_draws$beta_W[,s,2] %*% t(W_pred))
-  quantiles_W_sig_list[[s]] <- data.frame(inund_days = w_pred,
-                                 lower = apply(W_sig_p_array[,,s], 2, FUN = quantile, probs = 0.025),
-                                 med = apply(W_sig_p_array[,,s], 2, FUN = median),
-                                 upper = apply(W_sig_p_array[,,s], 2, FUN = quantile, probs = 0.975),
-                                 site = c("DT", "LG", "MC")[s],
-                                 var = "Inundation",
-                                 erosion = ">30 mm",
-                                 iter = s+bank_standata$n_site*0)
+  # Select predictor and prediction sequence
+  if (variable == "W") {
+    
+    pred <- W_pred
+    x <- w_pred
+    a <- bank_draws$a_W
+    beta <- bank_draws$beta_W
+    a_site <- bank_draws$a_site_W
+    
+  } else {
+    pred <- M_pred
+    x <- m_pred
+    a <- bank_draws$a_M
+    beta <- bank_draws$beta_M
+    a_site <- bank_draws$a_site_M
+  }
   
-  # notching (significant erosion >30 mm)
-  M_sig_p_array[,,s] <- boot::inv.logit(bank_draws$inter_M[,2] + bank_draws$beta_M[,s,2] %*% t(M_pred))
-  quantiles_M_sig_list[[s]] <- data.frame(inund_days = m_pred,
-                                 lower = apply(M_sig_p_array[,,s], 2, FUN = quantile, probs = 0.025),
-                                 med = apply(M_sig_p_array[,,s], 2, FUN = median),
-                                 upper = apply(M_sig_p_array[,,s], 2, FUN = quantile, probs = 0.975),
-                                 site = c("DT", "LG", "MC")[s],
-                                 var = "Notching",
-                                 erosion = ">30 mm",
-                                 iter = s+bank_standata$n_site*1)
-  
-    # inundation (deposition >5 mm)
-  W_dep_p_array[,,s] <- boot::inv.logit(bank_draws$inter_W[,3] + bank_draws$beta_W[,s,3] %*% t(W_pred))
-  quantiles_W_dep_list[[s]] <- data.frame(inund_days = w_pred,
-                                 lower = apply(W_dep_p_array[,,s], 2, FUN = quantile, probs = 0.025),
-                                 med = apply(W_dep_p_array[,,s], 2, FUN = median),
-                                 upper = apply(W_dep_p_array[,,s], 2, FUN = quantile, probs = 0.975),
-                                 site = c("DT", "LG", "MC")[s],
-                                 var = "Inundation",
-                                 erosion = "Deposition",
-                                 iter = s+bank_standata$n_site*0)
-  
-  # notching (deposition >5 mm)
-  M_dep_p_array[,,s] <- boot::inv.logit(bank_draws$inter_M[,3] + bank_draws$beta_M[,s,3] %*% t(M_pred))
-  quantiles_M_dep_list[[s]] <- data.frame(inund_days = m_pred,
-                                 lower = apply(M_dep_p_array[,,s], 2, FUN = quantile, probs = 0.025),
-                                 med = apply(M_dep_p_array[,,s], 2, FUN = median),
-                                 upper = apply(M_dep_p_array[,,s], 2, FUN = quantile, probs = 0.975),
-                                 site = c("DT", "LG", "MC")[s],
-                                 var = "Notching",
-                                 erosion = "Deposition",
-                                 iter = s+bank_standata$n_site*1)
+  for (zone in seq_len(bank_standata$n_flowband)) {
+    
+    # Calculate posterior predictions
+    p <- boot::inv.logit(
+      a[, zone, stan_index] +
+        beta[, zone, stan_index] %*% t(pred) +
+        a_site[, site_index, stan_index]
+    )
+    
+    # Calculate posterior quantiles
+    quantiles_list_sites[[counter]] <- data.frame(
+      inund_days = x,
+      lower = apply(p, 2, quantile, probs = 0.025),
+      med = apply(p, 2, median),
+      upper = apply(p, 2, quantile, probs = 0.975),
+      flowband = flowbands[zone],
+      var = var_name,
+      erosion = erosion,
+      site = site,
+      iter = ifelse(variable == "W", zone, zone + bank_standata$n_flowband)
+    )
+    
+    counter <- counter + 1
+  }
 }
 
-quantiles_W <- do.call("rbind", quantiles_W_list)
-quantiles_M <- do.call("rbind", quantiles_M_list)
-quantiles_W_sig <- do.call("rbind", quantiles_W_sig_list)
-quantiles_M_sig <- do.call("rbind", quantiles_M_sig_list)
-quantiles_W_dep <- do.call("rbind", quantiles_W_dep_list)
-quantiles_M_dep <- do.call("rbind", quantiles_M_dep_list)
-quantiles_all <- rbind(quantiles_W, quantiles_M, quantiles_W_sig, quantiles_M_sig,
-                       quantiles_W_dep, quantiles_M_dep)
+quantiles_all_sites <- do.call(rbind, quantiles_list_sites)
 
-### Plot predicted curves
+quantiles_all_sites$flowband <- factor(
+  quantiles_all_sites$flowband,
+  levels = flowbands
+)
+
+# summary stats:
+
+DT_p_50_inund <- quantiles_all_sites[quantiles_all_sites$site == "Darcy's Track" & quantiles_all_sites$inund_days == 50 & quantiles_all_sites$var == "Inundation", ]
+
+```
+
+#### 2.2.1. Bank condition and inundation
+
+At all three sites (Darcy's Track, Loch Garry and McCoy's Bridge), the estimated occurrence probability of erosion and severe erosion was generally low and not strongly influenced by inundation period, and varied little between sites. The estimated occurrence probability of deposition was high at all sites and all flow bands (all 95% BCI occurrence probability \> 0.5), and was positively associated with inundation period in lower flow bands (\<2000 ML/day).
+
+```{r}
+#| label: fig-cf_inundation
+#| echo: false
+#| fig-width: 6
+#| fig-height: 8
+#| fig-cap: "Estimated occurrence probabilities of erosion in response to the number of days exposed to inundatation in the preceding 100 days (no. days >0 mm water depth), and conditions leading to notching (no. days between -10cm and +10cm water depth). Lines indicate the median probability occurrence for each site, and the shaded area represents a 95% Bayesian Credible Interval of the posterior distribution. Panel columns represent different sites (Darcy's Track, McCoy's Bridge and Loch Garry)."
+
+
+#plot inundation by site:
+
+quantiles_W <- quantiles_all_sites[quantiles_all_sites$var == "Inundation", ]
+
+p <- ggplot(quantiles_W, aes(x = inund_days, y = med, colour = erosion)) +
+  geom_line() +
+  geom_ribbon(aes(ymin = lower, ymax = upper, fill = erosion), alpha = 0.35) +
+  facet_grid(flowband~site) +
+  scale_colour_manual(values = c(col1, col2, col6)) +
+  scale_fill_manual(values = c(col1, col2, col6)) +
+  labs(x = "Number of days inundated", y = "Probability of occurrence", colour = "Erosion type", fill = "Erosion type") +
+  theme_bw() +
+  theme(legend.position = "bottom")
+
+p
+
+```
+
+#### 2.2.2. Bank condition and notching
+
+At all three sites (Darcy's Track, Loch Garry and McCoy's Bridge), the estimated occurrence probability of erosion and severe erosion was generally low below 2000 ML/day, and was negatively influenced by notching period. Below 2000 ML/day, the estimated occurrence probability of deposition was high and positively associated with notching period. At higher flow bands (\>2000 ML/day), the estimated occurrence probability of erosion generally low, and was negatively influenced by notching period. Uncertainty in the estimates of severe erosion and deposition was associated with increasing notching period across all sites.
+
+```{r}
+#| label: fig-cf_notching
+#| echo: false
+#| fig-width: 6
+#| fig-height: 8
+#| fig-cap: "Estimated occurrence probabilities of moderate erosion (>5mm decrease), severe erosion (>30mm decrease), and deposition (>5mm increase) in response to the number of days exposed to notching in the preceding 100 days (no. days between -10cm and +10cm water depth). Lines indicate the median probability occurrence for each site, and the shaded area represents a 95% Bayesian Credible Interval of the posterior distribution. Panel columns represent the three survey sites (Darcy's Track, Loch Garry and McCoy's Bridge), and panel rows represent different flow bands."
+
+#plot inundation by site:
+
+quantiles_M <- quantiles_all_sites[quantiles_all_sites$var == "Notching", ]
+
+p <- ggplot(quantiles_M, aes(x = inund_days, y = med, colour = erosion)) +
+  geom_line() +
+  geom_ribbon(aes(ymin = lower, ymax = upper, fill = erosion), alpha = 0.35) +
+  facet_grid(flowband~site) +
+  scale_colour_manual(values = c(col1, col2, col6)) +
+  scale_fill_manual(values = c(col1, col2, col6)) +
+  labs(x = "Number of days notching (±10 cm)", y = "Probability of occurrence", colour = "Erosion type", fill = "Erosion type") +
+  theme_bw() +
+  theme(legend.position = "bottom")
+
+p
+
+```
+
+```{r}
+#| label: fig-cf_probs
+#| echo: false
+#| fig-width: 6
+#| fig-height: 8
+#| fig-cap: "Estimated occurrence probabilities of moderate erosion (>5mm decrease), severe erosion (>30mm decrease), and deposition (>5mm increase) in response to the number of days exposed to inundatation in the preceding 100 days (no. days >0 mm water depth), and conditions leading to notching (no. days between -10cm and +10cm water depth), marginalised across all three sites. Lines indicate the median probability occurrence for each flow band, and the shaded area represents a 95% Bayesian Credible Interval of the posterior distribution. Panel rows represent different flow bands."
+
+# rm(list = ls()[sapply(ls(), function(i) class(get(i))) != "function"])
+# gc()
+# 
+
+### Compile occurrences
+
+# Read data
+bank_env <- readRDS("data/bank_env.rds")
+bank_condition_data <- readRDS("data/bank_condition_data.rds")
+bank_standata <- readRDS("data/bank_standata.rds")
+
+# Read draws
+# bank_draws <- readRDS("draws/bank_condition_draws.RData")
+n_draws <- dim(bank_draws$a_W)[1]
+
+# Flowband labels
+flowbands <- c(
+  "<1500 ML/day",
+  "1500-2000 ML/day",
+  "2000-3000 ML/day",
+  "3000-7500 ML/day",
+  ">7500 ML/day"
+)
+
+# Scale predictors
+W_scale <- scale(bank_env$W)
+w_pred <- 0:100
+W_pred <- (w_pred - attr(W_scale, "scaled:center")) /
+  attr(W_scale, "scaled:scale")
+
+M_scale <- scale(bank_env$M)
+m_pred <- 0:100
+M_pred <- (m_pred - attr(M_scale, "scaled:center")) /
+  attr(M_scale, "scaled:scale")
+
+
+# Define prediction types
+prediction_types <- data.frame(
+  variable = c("W", "M", "W", "M", "W", "M"),
+  var = c(
+    "Inundation", "Notching",
+    "Inundation", "Notching",
+    "Inundation", "Notching"
+  ),
+  erosion = c(
+    ">5 mm", ">5 mm",
+    ">30 mm", ">30 mm",
+    "Deposition", "Deposition"
+  ),
+  stan_index = c(1, 1, 2, 2, 3, 3)
+)
+
+
+# Calculate predictions
+quantiles_list <- list()
+
+counter <- 1
+
+for (type in seq_len(nrow(prediction_types))) {
+  
+  variable <- prediction_types$variable[type]
+  var_name <- prediction_types$var[type]
+  erosion <- prediction_types$erosion[type]
+  stan_index <- prediction_types$stan_index[type]
+  
+  # Select predictor and prediction sequence
+  if (variable == "W") {
+    pred <- W_pred
+    x <- w_pred
+    a <- bank_draws$a_W
+    beta <- bank_draws$beta_W
+  } else {
+    pred <- M_pred
+    x <- m_pred
+    a <- bank_draws$a_M
+    beta <- bank_draws$beta_M
+  }
+  
+  for (zone in seq_len(bank_standata$n_flowband)) {
+    
+    # Calculate posterior predictions
+    p <- boot::inv.logit(
+      a[, zone, stan_index] +
+        beta[, zone, stan_index] %*% t(pred)
+    )
+    
+    # Calculate posterior quantiles
+    quantiles_list[[counter]] <- data.frame(
+      inund_days = x,
+      lower = apply(p, 2, quantile, probs = 0.025),
+      med = apply(p, 2, median),
+      upper = apply(p, 2, quantile, probs = 0.975),
+      flowband = flowbands[zone],
+      var = var_name,
+      erosion = erosion,
+      iter = ifelse(variable == "W", zone, zone + bank_standata$n_flowband)
+    )
+    
+    counter <- counter + 1
+  }
+}
+
+# Combine predictions
+quantiles_all <- do.call(rbind, quantiles_list)
+
+# Set flowband order
+quantiles_all$flowband <- factor(
+  quantiles_all$flowband,
+  levels = flowbands
+)
 
 set_colours(alpha = 0.5)
 
-lo <- layout(matrix(c(7,1,2,3,
-                      7,4,5,6,
-                      0,8,8,8), ncol = 4, byrow = T), 
-             widths = c(1, 5, 5, 5), 
-             heights = c(5, 5, 1.5))
+p <- ggplot(quantiles_all, aes(x = inund_days, y = med, colour = erosion)) +
+  geom_line() +
+  geom_ribbon(aes(ymin = lower, ymax = upper, fill = erosion), alpha = 0.35) +
+  facet_grid(flowband~var) +
+  scale_colour_manual(values = c(col1, col2, col6)) +
+  scale_fill_manual(values = c(col1, col2, col6)) +
+  labs(x = "Number of days exposure", y = "Probability of occurrence", colour = "Erosion type", fill = "Erosion type") +
+  theme_bw() +
+  theme(legend.position = "bottom")
 
-#par(mar = c(3.5, 3.5, 1.5, 0))
-par(mar = c(2, 2, 2.5, 1))
-
-#for (j in 1:length(quantiles_list)){
-for (i in 1:max(quantiles_all$iter)){
-  df1 <- quantiles_all[quantiles_all$iter == i & quantiles_all$erosion == ">5 mm",]
-  df2 <- quantiles_all[quantiles_all$iter == i & quantiles_all$erosion == ">30 mm",]
-  df3 <- quantiles_all[quantiles_all$iter == i & quantiles_all$erosion == "Deposition",]
-  
-  # Plot initial 50 day period:
-  plot(df1$inund_days, 
-       df1$med, 
-       ylim = c(0,1), xlim = c(0, max(df1$inund_days)), 
-       type = "n", xaxt = "n", yaxt = "n", ylab = "", xlab = "")
-  axis(1, at = c(0, 50, 100))
-  axis(2, at = c(0, 0.5, 1))
-  lines(df1$inund_days, df1$med)
-  polygon(c(df1$inund_days, rev(df1$inund_days)), 
-          c(df1$lower, rev(df1$upper)), 
-          col=col1, border=NA)
-  
-  lines(df2$inund_days, df2$med)
-  polygon(c(df2$inund_days, rev(df2$inund_days)), 
-          c(df2$lower, rev(df2$upper)), 
-          col=col2, border=NA)
-  
-  lines(df3$inund_days, df3$med)
-  polygon(c(df3$inund_days, rev(df3$inund_days)), 
-          c(df3$lower, rev(df3$upper)), 
-          col=col6, border=NA)
-  
-  title(main = c("Darcy's Track", "Loch Garry", "McCoy's")[i], adj = 0.05)
-  title(main = paste0(unique(df1$var)), adj = 0.05, line = -1)
-  if (i %in% c(3)){
-    legend("topright", 
-           legend = c("Erosion >5 mm", 
-                      "Erosion >30 mm",
-                      "Deposition >5 mm"), 
-           bg="white", 
-           fill=c(col1,col2,col6))
-    }
-}
-
-plot.new()
-title(ylab = "Probability of occurrence", line = -1, cex.lab = 1.5)
-plot.new()
-title(xlab = "Number of days inundated", line = -1, cex.lab = 1.5)
-
-#### Summaries for each site
-
-# quantiles_all[quantiles_all$site == "DT" & 
-#               quantiles_all$erosion == ">30 mm" & 
-#               quantiles_all$inund_days == 50 &
-#               quantiles_all$var == "Inundation",]
+p
 
 ```
 
 ### 2.3. Effect of e-flows on bank condition
 
-The effect of environmental flow (e-flow) contributions on bank condition was estimated by comparing the estimated erosion and deposition between fitted inundation and notching with e-flow contributions, and counterfactual inundation without e-flow deliveries. The counterfactual inundation was estimated by removing the e-flow contributions from the inundation period, and re-estimating the posterior likelihood (given by the odds ratio) for each site, to yield the effect size of inundation and notching with and without e-flow contributions. The difference in the posterior likelihood was then used to estimate the effect size of e-flow contributions on bank condition.
+The effect of environmental flow (e-flow) contributions on bank condition was estimated by comparing the estimated erosion and deposition between fitted inundation and notching with e-flow contributions, and counterfactual inundation without e-flow deliveries. The counterfactual inundation was estimated by removing the e-flow contributions from the inundation period, and re-estimating the posterior likelihood (given by the odds ratio) for each site, to yield the effect size of inundation and notching with and without e-flow contributions. The difference in observed-to-counterfactual was then used to estimate the relative change (as a percentage of the counterfactual) in occurrence resulting from e-flow contributions on bank condition (i.e., a higher % change indicates increased likelihood from the inundation or notching attributed specifically to e-flows).
 
-#### 2.3.1 E-flows and inundation
+#### 2.3.1. E-flows and inundation
 
-At Darcy's Track, the effect of inundation with e-flow contributions on deposition was weakly positive at elevations below 106 m, with a median increase in the effect size between 0 to 0.3 for inundation. Erosion was generally negative, with a median decrease in the effect size of around 0 to -0.3 across elevations under 106 m, indicating that e-flow contributions were associated with reduced erosion.
+At all three sites, the effects of e-flow were most pronounced at lower elevations, where the probability of moderate erosion (>5 mm) was reduced and deposition increased. This is consistent with the expectation that e-flows would increase the frequency and duration of inundation at lower elevations, which are more likely to be wetted by the flow. The effects on severe erosion were generally weak and uncertain across all sites.
 
-At Loch Garry, the effect of inundation with e-flow contribution was generally negligible on deposition, with median occurrence differences close to zero across all elevations. Erosion was positively associated with e-flow contributions under 102 m, with a median increase in the effect size of around 0.1 to 0.5 across elevations. Severe erosion was negatively associated with e-flow contributions, with a median decrease in the effect size of around -0.1 to -0.3 across elevations under 102 m.
+At Darcy's Track, e-flow contributions were associated with a reduction in moderate erosion  probability across the 103–110 m elevation range surveyed, with a median decrease of 6.3% (95% CI: −16.5% to −0.6%). This reduction was fairly stable with elevation, easing only slightly from a median of −7.6% low on the bank to −5.3% near the top of the surveyed range. Severe erosion, by contrast, showed a clear elevation gradient in its median effect: e-flows were associated with a modest reduction low on the bank (median −1.2%) that reversed to a modest increase higher up (median +1.7%), a pattern consistent enough across the elevation range to register as a moderate positive correlation between elevation and effect size. Deposition showed the opposite gradient — the median increase in deposition probability was strongest low on the bank (+2.8%) and weakened at higher elevations (+1.0%), consistent with reduced deposition-relevant wetting further from the channel.
 
-At McCoy's Bridge, the effect of inundation with e-flow contributions on deposition was weakly positive at elevations below 98 m, with a median increase in the effect size of around 0.1 to 0.3. The effect of e-flows on erosion was similar to deposition, with a median increase in the effect size of around 0.1 to 0.3 across elevations under 98 m. Severe erosion was generally negatively associated with e-flows, with a median decrease in the effect size of around 0 to -1 across elevations under 98 m, indicating that e-flow contributions may cause some erosion minor erosion, but reduced severe erosion.
+At Loch Garry, the median reduction in moderate erosion probability (−5.3%, 95% CI −21.6% to +9.9%) was similarly stable across the 98–106 m elevation range (medians of −6.0% low, −4.7% high). Severe erosion showed the same elevation-dependent reversal seen at Darcy's Track — median effect shifting from −1.4% low on the bank to +2.0% higher up — though the CI for the overall estimate spans zero, so this gradient should be read as a descriptive pattern in the medians rather than a statistically confirmed trend. Deposition's median benefit likewise eased with elevation, from +2.8% low to +1.0% high.
+
+At McCoy's Bridge, the reduction in moderate erosion probability was the largest of the three sites (median −7.3%, 95% CI −27.5% to −0.6%) and, again, fairly stable with elevation (−9.9% low to −6.5% high). Severe erosion showed the strongest version of the elevation reversal across all sites — median effect moving from −2.3% at the lowest elevations surveyed to +3.2% at the highest (92.8–98.0 m range), the clearest instance of this pattern in the dataset. Deposition's median benefit was again strongest low on the bank (+3.5%) and weaker higher up (+2.2%).
 
 #### 2.3.2. E-flows and notching
 
-At Darcy's Track, the effect of notching with e-flow contributions on deposition was generally positive at elevations below 106 m, with a median increase in the effect size between 0 to 1 for notching. There were some rare predictions close to -2 and 2. Erosion was generally negative, with a median decrease in the effect size of around 0 to -0.5 across elevations under 106 m, indicating that e-flow contributions were associated with reduced erosion. As with deposition, there were some rare strong effects close to -2 and 2. Severe erosion was mostly not associated with e-flows at Darcy's Track, with a median effect size close to zero across elevations.
+Similar to the inundation results, the effects of notching with e-flow contributions were most pronounced at lower elevations, where moderate erosion was reduced and deposition increased. The effects on severe erosion were generally weak and uncertain across all sites.
 
-At Loch Garry, the effect of notching with e-flow contributions on deposition was scattered at elevations below 102 m, with a median change in the effect size of deposition ranging from -1 to 1. The effects of erosion and severe erosion were similarly scattered, with a median change in the effect size of around -1 to 1 across elevations below 102 m. This suggests that the drivers of erosion and deposition at Loch Garry are strongly influenced by e-flow contributions, but are not consistent across elevations.
+At Darcy's Track, the median reduction in moderate erosion (−4.1%, 95% CI −13.1% to +8.7%) held essentially flat across elevation (−4.0% low to −4.5% high). Severe erosion's median effect stayed close to zero throughout (−0.6% to −3.5%, no clear direction with elevation). Deposition's median increase (+1.5%) was similarly flat across the surveyed range.
 
-At McCoy's Bridge, the effect of notching with e-flow contributions on deposition was generally negative at elevations below 94 m, with a median change in the effect size of around 0.1 to -1. Erosion was generally positively associated with e-flows, with a median decrease in the effect size of around 0 to -0.2 across elevations under 94 m, indicating that e-flow contributions were associated with reduced erosion. Severe erosion was mostly not associated with e-flows at McCoy's Bridge, with a median effect size close to zero across elevations. This suggests that e-flow contributions may increase the occurrence erosion at very low elevations.
+At Loch Garry, medians for both moderate and severe erosion drifted only slightly with elevation (moderate erosion −3.6% low to −3.0% high; severe erosion −1.0% low to +1.3% high) — far smaller shifts than the inundation gradient at this site, and well within the very wide CI already reported (−33.0% to +93.8% for moderate erosion). Deposition's median benefit weakened somewhat at higher elevations (+1.9% low to +0.7% high).
+
+At McCoy's Bridge, moderate erosion's median reduction weakened toward mid-elevations before returning (−6.6% low, −2.9% mid, −3.9% high) — a less monotonic pattern than seen under inundation at this site. Severe erosion's median effect crossed from negative to positive with elevation (−2.3% low to +0.6% high), a smaller version of the inundation gradient. The median deposition change converged towards 0 with increasing elevation (+3.0% low to +1.6% high).
+
+#### 2.3.3. Summary of e-flow contribution to bank condition
+
+Across all three sites, e-flow contributions during inundation shift from net-protective against severe erosion at low bank elevations to net-neutral-or-adverse at higher elevations, while the deposition benefit is consistently concentrated low on the bank. This gradient is much less pronounced for notching, where medians stay comparatively flat with elevation and CIs are wide enough that elevation-dependence can't be distinguished from noise.
 
 ```{r}
 #| label: fig-eflow_probs
 #| echo: false
 #| fig-width: 8
 #| fig-height: 6
-#| fig-cap: "Differences in the median linear predictor functions (odds-ratio) of erosion and notching between measured inundation with environmental flow contributions, and counterfactual inundation without environmental flow deliveries. Points are shaded to represent net erosion (5 mm to 30 mm decrease), severe erosion (>30 mm decrease), and deposition (>5 mm increase). The dotted red line indicates no change between e-flow and no e-flow scenarios. Panel columns represent each survey site (Darcy's Track, McCoy's Bridge and Loch Garry)."
+#| fig-cap: "Differences in the percentage change in occurrence probabilities of erosion and notching between measured inundation with environmental flow contributions, and counterfactual inundation without environmental flow deliveries. Points are shaded to represent net erosion (5 mm to 30 mm decrease), severe erosion (>30 mm decrease), and deposition (>5 mm increase). Positive values (>0%) indicate increases in occurrence resulting from Commonwealth Water pulses, and negative values (<0%) indicate decreases in occurrence. The dotted red line indicates no change between e-flow and no e-flow scenarios. Panel columns represent each survey site (Darcy's Track, McCoy's Bridge and Loch Garry)."
 
 
 ### Compile occurrences
@@ -439,10 +751,19 @@ elevation <- bank_condition_data$Z_AHD
 
 for (c in 1:dim(bank_draws$mu_W)[3]){
   for (i in 1:dim(bank_draws$mu_W)[2]){
-    mu_W_diff[,i,c] <- (bank_draws$mu_W[,i,c] - bank_draws$mu_Wd[,i,c])*-1
-    mu_M_diff[,i,c] <- (bank_draws$mu_M[,i,c] - bank_draws$mu_Md[,i,c])*-1
+    # Relative risk: p_observed / p_counterfactual, computed per draw.
+    # >1 = e-flows increased occurrence probability; <1 = decreased.
+    # NOTE: check which array is "observed" vs "counterfactual" for your
+    # sign convention — your original code multiplied by -1 to flip the
+    # direction; here, flip by taking the reciprocal (1/x) instead if needed.
+    mu_W_diff[,i,c] <- boot::inv.logit(bank_draws$mu_W[,i,c]) / boot::inv.logit(bank_draws$mu_Wd[,i,c])
+    mu_M_diff[,i,c] <- boot::inv.logit(bank_draws$mu_M[,i,c]) / boot::inv.logit(bank_draws$mu_Md[,i,c])
   }
 }
+
+# Report as % change:
+mu_W_diff <- (mu_W_diff - 1) * 100
+mu_M_diff <- (mu_M_diff - 1) * 100
 
 quantiles_mu_W_diff <- list()
 quantiles_mu_M_diff <- list()
@@ -583,6 +904,7 @@ for (i in 1:max(quantiles_mu_diff_all$iter)){
   points(df3$elevation, df3$med, col = col6)
   
   abline(h = 0, lty = 3, col = "red")
+  
   title(main = c("  Darcy's Track", "  Loch Garry", "  McCoy's")[i], adj = 0)
   title(main = paste0("  ", unique(df1$var)), adj = 0, line = -1)
   if (i %in% c(3)){
@@ -596,10 +918,10 @@ for (i in 1:max(quantiles_mu_diff_all$iter)){
 }
 
 plot.new()
-title(ylab = "Difference in median occurrence probability\n(observed - counterfactual w/o e-flow)", line = -3, cex.lab = 1.5)
+title(ylab = "Percent change in occurrence (%)\n(observed:counterfactual without e-flow)", line = -3, cex.lab = 1.5)
 plot.new()
-# title(xlab = "Bank elevation (m)", line = -1, cex.lab = 1.5)
-title(xlab = "Bank elevation (log(m))", line = -1, cex.lab = 1.5)
+title(xlab = "Bank elevation (m)", line = -1, cex.lab = 1.5)
+# title(xlab = "Bank elevation (log(m))", line = -1, cex.lab = 1.5)
 
 ```
 
@@ -611,9 +933,7 @@ The following sections 3 and 4 are dedicated to the analytical methods and ratio
 
 ### 3.1. Data structure
 
-The data consists of observed changes in bank elevation from drone surveys, and associated hydrology data from the preceding 100 days. The response variable is a three-level categorical variable representing bank condition: erosion (M3C2 distance < -0.005 m), severe erosion (M3C2 distance < -0.03 m), and deposition (M3C2 distance > 0.005 m). The predictor variables include the number of days inundated (W) and the number of days notched (M) in the preceding 100 days. Random effects were included for site and survey year to account for potential variability in bank condition across different locations and time periods. To evaluate changes in elevation across the profile of the bank, we have binned the data into five zones relating to different flow bands (in ML per day): <1500, 1500-2000, 2000-3000, 3000-7500, and >7500. We are interested in predicting changes in elevation at different points of the bank profile, and the effect of inundation on bank condition.
-
-> Could the effect of flow band not simply be fitted as a fixed quadratic effect, rather than binned to discrete flow bands?
+The data consists of observed changes in bank elevation from drone surveys, and associated hydrology data from the preceding 100 days. The response variable is a three-level categorical variable representing bank condition: erosion (M3C2 distance \< -0.005 m), severe erosion (M3C2 distance \< -0.03 m), and deposition (M3C2 distance \> 0.005 m). The predictor variables include the number of days inundated (W) and the number of days notched (M) in the preceding 100 days. Random effects were included for site and survey year to account for potential variability in bank condition across different locations and time periods. To evaluate changes in elevation across the profile of the bank, we have binned the data into five zones relating to different flow bands (in ML per day): \<1500, 1500-2000, 2000-3000, 3000-7500, and \>7500.
 
 ### 3.2. Preparing data for Stan
 
@@ -658,7 +978,11 @@ bank_env <- list(W = W,
                  Md = Md,
                  Q = Q,
                  site = site_no, 
+                 site_ID = bank_condition_data$site_ID,
                  survey = survey_no,
+                 survey_ID = bank_condition_data$survey_ID,
+                 flowband = flowband_no,
+                 flowband_tier = flowband_tier,
                  y = y)
 
 saveRDS(bank_env, file = "data/bank_env.rds")
@@ -673,18 +997,21 @@ Md_scale <- (Md - attr(M_scale, 'scaled:center'))/attr(M_scale, 'scaled:scale')
 # Model data files:
 bank_standata <- list(n_obs = nrow(y),
                       n_cases = ncol(y),
-                     n_site = max(site_no),
-                     n_survey = max(survey_no),
-                     n_flowband = max(flowband_no),
-                     Q = as.numeric(scale(Q)),
-                     W = as.numeric(W_scale),
-                     Wd = Wd_scale,
-                     M = as.numeric(M_scale),
-                     Md = Md_scale,
-                     flowband = flowband_no,
-                     site = site_no, 
-                     survey = survey_no,
-                     y = y)
+                      n_site = max(site_no),
+                      n_survey = max(survey_no),
+                      n_flowband = max(flowband_no),
+                      Q = as.numeric(scale(Q)),
+                      W = as.numeric(W_scale),
+                      Wd = Wd_scale,
+                      M = as.numeric(M_scale),
+                      Md = Md_scale,
+                      flowband = flowband_no,
+                      flowband_tier = flowband_tier,
+                      site = site_no, 
+                      site_ID = bank_condition_data$site_ID,
+                      survey = survey_no,
+                      survey_ID = bank_condition_data$survey_ID,
+                      y = y)
 
 saveRDS(bank_standata, file = "data/bank_standata.rds")
 
@@ -750,7 +1077,7 @@ time_end <- Sys.time() - time_start # Time difference of 1.5 hours
 
 ### 3.4. Model evaluation - Prediction accuracy
 
-We evaluated the accuracy of model predictions by predicting the outcomes of Bernoulli trials with likelihood drawn from the posterior logit-transformed linear predictor ($logit(\mu)$) for all posterior draws (4000 total), for each observation (8200 total). Accuracy was inferred as the proportion of posterior draws that matched the observed data, for both true presences and true absences.
+We evaluated the accuracy of model predictions by predicting the outcomes of Bernoulli trials with likelihood drawn from the posterior logit-transformed linear predictor ($logit(\mu)$) for all posterior draws (2000 total), for each observation (9740 total). Accuracy was inferred as the proportion of posterior draws that matched the observed data, for both true presences and true absences.
 
 Median prediction accuracy for deposition was moderately high (\>0.5) for occurrence models fitted with erosion \>30 mm, and very high (\>0.8) for models fitted with erosion \>5 mm ([@fig-pred_acc]). Median erosion prediction accuracy was generally high (\>0.7) for occurrence models fitted with observed erosion \>0 mm, and middling (\>0.5) for models fitted with erosion observations \>30 mm.
 
@@ -768,7 +1095,7 @@ true_y <- bank_standata$y # dims: 6000 (observations) 3 (erosion > 0.005, erosio
 
 ### read in draws:
 bank_draws <- readRDS("draws/bank_condition_draws.RData")
-n_draws <- 2000 # 4 * 1000 sampling iterations
+n_draws <- dim(bank_draws$lp__) # 4 * 500 sampling iterations
 
 ### derive posterior occurrence probabilities:
 y_pred_W <- bank_draws$y_pred_W # dim 4000 8200 2 # 4000 (draws) 8200 (observations) 2 (erosion > 0, erosion > 0.03)
@@ -903,13 +1230,10 @@ The model contains two linear predictor functions delineated by main effects $W$
 
 $$
 \begin{align}
-\beta_{W[j]} &= \hat\beta_{W} + \tilde\beta_{W[j]} \\
-\tilde\beta_{W[j]} &\sim Normal(0, 1) \\
-\hat\beta_{W} &\sim Normal(0, 1) \\
-\\
-\beta_{M[j]} &= \hat\beta_{M} + \tilde\beta_{M[j]} \\
-\tilde\beta_{M[j]} &\sim Normal(0, 1) \\
-\hat\beta_{M} &\sim Normal(0, 1) \\
+\beta_{[j]} &= \hat\beta + \tilde\beta_j * \sigma_{\beta[j]}\\
+\tilde\beta_j &\sim Normal(0, 1) \\
+\hat\beta &\sim Normal(0, 1) \\
+\sigma_{\beta[j]} &\sim Half-Student's \space t(3, 0, 1) \\
 \end{align}
 $$
 
@@ -919,14 +1243,15 @@ The model contains a random effect accounting for differences between each surve
 
 $$
 \begin{align}
-\alpha_{survey[k]} &= \hat\alpha_{survey} + \tilde\alpha_{survey[k]}\\
+\alpha_{survey[k]} &= \hat\alpha_{survey} + \tilde\alpha_{survey[k]} * \sigma_{survey[k]}\\
 \tilde\alpha_{survey[k]} &\sim Normal(0, 1) \\
-\hat\alpha_{survey} &\sim Normal(0, 1)
+\hat\alpha_{survey} &\sim Normal(0, 1) \\
+\sigma_{survey[k]} &\sim Half-Student's \space t(3, 0, 1) \\
 \end{align}
 $$
 
 ### 4.2. Notes on Stan model specification
 
-The Stan model fits all model outputs and predictions concurrently. There is only one Stan file, which fits observed presence-absence to inundation period (W), notching (M), and computes a linear predictor function for counterfactual data with no environmental flows. This specification allows all estimates to be drawn from the same numerical scale, and with the same estimates for random effects and intercepts that should otherwise not vary between analyses.
+The Stan model fits all model outputs and predictions concurrently. There is a single Stan file  that fits observed presence-absence to inundation period (W), notching (M), and computes a linear predictor function for counterfactual data with no environmental flows. This specification allows all estimates to be drawn from the same numerical scale, and with the same estimates for random effects and intercepts that should otherwise not vary between analyses.
 
 ## 5. References

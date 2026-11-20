@@ -1,0 +1,1486 @@
+---
+title: "Preparing Goulburn River and Northern Victorian Tributaries Flow-MER data for upload to the Monitoring Data Management System."
+author: Thomas Wilkins
+format: html
+editor: visual
+bibliography: references.bib
+---
+
+```{r}
+source("code/filepaths_mer1.R")
+source("code/filepaths_mer2.R")
+
+```
+
+## 1. Introduction
+
+This document describes my processes for the preparation of Goulburn River and Northern Victorian Tributaries (GRANT) monitoring data for upload to the Monitoring Data Management System (MDMS). I have processed Flow-MER 2.0 data to create excel files that meets the MDMS requirements. The data includes observations and other primary data from each of the five disciplines, and metadata in accordance with the Commonwealth Environmental Water Holder (CEWH) Science Program Data Managment Strategy [@brooks2024data] and Data Standards [@brooks2025].
+
+I have prepared this document to serve two purposes: (1) as a record of the steps taken to prepare the data, and to provide guidance for future semi-automated data cleans and uploads, and (2) as an active document to track progress and issues encountered during the data preparation process. Below is a glossary of resources provided by Dr. Shane Brooks (Brooks Ecology and Technology) that I have used in the development of this document:
+
+-   Flow-MER data portal: <https://data.flow-mer.org.au/>
+-   Data Standards: <https://data.flow-mer.org.au/dataset/data-standards>
+-   MDMS upload interface: <https://mdms.essolutions.com.au/home>
+
+The new MDMS upload interface is designed to manage basin-scale data submissions, in accordance with the data standards. The interface allows users to upload data in a structured format, with built-in validation tools to ensure that the data meets the required standards before it is accepted into the system.
+
+In Flow-MER 2.0, there have been several changes to the data collection methods and data structures compared to Flow-MER 1.0. These changes have necessitated updates to the data preparation processes to ensure compatibility with the MDMS, and that future data uploads can be performed efficiently. I have taken steps to automate as much of the process as possible using R scripts, which will facilitate easier updates in the future as new data becomes available.
+
+Future datasets may be subject to restrictions if they include cultural and/or endangered species data, and may require additional permissions for upload to the MDMS. In such cases, the data preparation process will need to include steps for ensuring compliance with relevant data governance policies and ethical guidelines. The following governance may be helpful for reference:
+
+-   [Public Data Policy Statement](https://www.finance.gov.au/sites/default/files/2022-10/aust_govt_public_data_policy_statement.pdf) (Commonwealth of Australia, 2015)
+
+-   [Australian Data and Digital Strategy](https://www.dataanddigital.gov.au/) (Australian Government, 2023)
+
+-   [Building Trust in the Public Record Policy](https://www.naa.gov.au/information-management/information-management-policies/building-trust-public-record) (NAA, 2021)
+
+-   [Department of Environment and Energy Technology and Information Strategy](https://www.agriculture.gov.au/sites/default/files/documents/technology-information-strategy-2019-2023.pdf) 2019–2023 (DOEE, 2019)
+
+-   [Data Availability and Transparency Act 2022](https://www.legislation.gov.au/Details/C2023C00328) (Commonwealth of Australia, 2022)
+
+-   CEWH Indigenous Data Sovereignty and Governance Guidance (CEWH 2023b)
+
+-   [AIATSIS code of ethics for Aboriginal and Torres Strait Islander research](https://aiatsis.gov.au/research/ethical-research/code-ethics) (AIATSIS 2020)
+
+-   [United Nations Declaration on the Rights of Indigenous Peoples](https://social.desa.un.org/issues/indigenous-peoples/united-nations-declaration-on-the-rights-of-indigenous-peoples) (UN, 2007).
+
+### 1.1. Step-by-step overview
+
+The data types and structures differ between disciplines, so each will have a section in this document that outlines all steps taken to prepare the data for upload to the MDMS. At a high level, the steps taken are as follows:
+
+1.  **Updating site data:** this step is necessary to ensure that all new sites introduced in Flow-MER 2.0 are included in the MDMS, and monitoring data can be referenced correctly.
+
+2.  **Adherence to the MDMS data standards:** the column names in each dataset must match the MDMS data standards for each discipline. Most column headers and data entries use CamelCase formatting, unless stated otherwise.
+
+3.  **Data cleaning:** data must be cleaned of entry errors and formatted to meet MDMS requirements. This requires some specific attention be paid to the structure of each field in the data standards:
+
+    -   **Misformatted data:** some fields require specific formatting (e.g., date fields must be in YYYY-MM-DD format). These fields should be checked and reformatted as necessary each year.
+
+    -   **Referential integrity:** fields that reference other tables (e.g., SiteCode, SamplePointName) must match exactly to ensure referential integrity within the MDMS.
+
+    -   **Valid values:** some fields have a set of valid values defined in the data standards (e.g., "Yes"/"No" for boolean fields, numerical values for quantified measurements).
+
+    -   **Correct units:** all measurements must be in the correct units as specified in the data standards. Data delivered from discipline leads may vary from year to year, so this check must be performed each time data is prepared for upload.
+
+    -   **Missing data (or NAs):** Some fields in the MDMS data standards allow for missing data, while others do not. The data standards should be consulted to determine how to handle missing data in each field.
+
+4.  **Validate data entry:** after data cleaning, the data should be validated to ensure that all entries meet the MDMS requirements, using built-in validation tools in the MDMS upload interface (not yet available - check with Excel data validation rules!!).
+
+### 1.2. Requirements and contacts
+
+The following requirements must be met for data to be successfully uploaded to the MDMS:
+
+-   Access to the latest Flow-MER 2.0 datasets for each discipline.
+-   An account on the MDMS upload interface with appropriate permissions to upload data.
+-   Access to the MDMS data standards and structure.
+-   Contacts for discipline leads to clarify any uncertainties regarding data fields or formats.
+
+The following contacts may be useful for clarifying data requirements and addressing any issues that arise during the data preparation process:
+
+```{r}
+#| label: contacts_table
+#| echo: false
+#| message: false
+#| warning: false
+#| results: 'asis'
+#| tbl-cap: "Key contacts for Flow-MER 2.0 data preparation."
+
+name <- c("Tom Wilkins", 
+          "Shane Brooks", 
+          "Steve Wealands",
+          "Angus Webb", 
+          "Wim Bovill")
+role <- c("Data Manager", 
+          "Flow-MER Data Standards Lead", 
+          "MDMS Designer",
+          "Project Lead", 
+          "Project Manager")
+area <- c("GRANT", 
+          "Basin", 
+          "Basin",
+          "GRANT", 
+          "GRANT")
+affiliation <- c("UoM", 
+                 "Brooks Ecology and Technology", 
+                 "Environmental Systems Solutions",
+                 "UoM", 
+                 "UoM")
+expertise <- c("Data management for the GRANT area and data analysis", 
+               "Data management for the basin and data standards", 
+               "Design elements for the MDMS",
+               "Overall project lead for the GRANT area", 
+               "On-ground project management and coordination")
+email <- c("<tom.wilkins@unimelb.edu.au>", 
+           "<shane@brooks.eco>", 
+           "<steve_wealands@essolutions.com.au>",
+           "<angus.webb@unimelb.edu.au>", 
+           "<wbovill@unimelb.edu.au>")
+
+contacts_df <- data.frame(Name = name,
+                          Role = role,
+                          Area = area,
+                          Affiliation = affiliation,
+                          Expertise = expertise,
+                          Email = email)
+
+knitr::kable(contacts_df,
+             caption = "Key contacts for Flow-MER 2.0 data preparation.")
+
+
+```
+
+## 2. Updating site data
+
+Flow-MER 2.0 introduced a number of sites across several disciplines, as well as a new required field in the VegSamplingUnits table: ANAETypes, derived from the Australian National Aquatic Ecosystem (ANAE) classifications of the Murray-Darling Basin [@brooks2021]. These classifications align with general forest and geomorphological characteristics to discriminate different aquatic ecosystem types. To add these new data to the MDMS, I have taken the following steps:
+
+1.  Reviewed the list of sites already entered in the MDMS.
+2.  Scanned the Flow-MER 2.0 data for new sites and vegetation sampling units.
+3.  Added each of the new sites to the SamplePoints table to be entered to the MDMS
+4.  Added new ANAE Types to the VegSamplingUnits table.
+
+In order to update the Sites dataset,
+
+### 2.1. Reviewing sites already existing in the MDMS
+
+The sites already existing in the MDMS within the GRANT selected area (GRNT_Sites_YYYYMMDD) are shown in the table below:
+
+```{r}
+#| label: existing-sites
+#| echo: true
+#| message: false
+
+# Read in existing sites from the MDMS, prepared by Shane Brooks 2025:
+GNT_sites <- rio::import_list(file = paste0(MER2_Y7_mdms, "GRANT_Sites_2025_2026.xlsx"))
+
+# retrieve SamplePoints dataframe:
+GNT_SamplePoints <- GNT_sites$SamplePoints
+# GNT_SamplePoints$SamplePointName
+
+# Adding new sites from other datasets below...
+
+# print table for viewing
+knitr::kable(GNT_SamplePoints,
+             caption = "SamplePoints table for the Goulburn River and Northern Victorian Tributaries (GRANT) area.")
+
+
+```
+
+There is a second table in the Sites workbook that acts as a dependency for the Vegetation dataset. This table contains Site-level data that relates to transects and subtransects at each of the sites. Even if no new sites were added to the Vegetation data in the current year, it is important to ensure that new transects have been updated in the MDMS:
+
+```{r}
+#| label: existing-veg-sites
+#| echo: true
+#| message: false
+#| results: 'asis'
+
+# retrieve Vegetation_Sites dataframe:
+GNT_VegSamplingUnits <- GNT_sites$VegSamplingUnits
+
+# Print table header:
+knitr::kable(head(GNT_Veg_Sites),
+             caption = "Vegetation Sampling Units table for the Goulburn River and Northern Victorian Tributaries (GRANT) area.")
+
+
+```
+
+### 2.2. Importing all sites from new datasets
+
+The following code chunk imports site data across all datasets delivered through Flow-MER 2.0. This is done for several reasons: (1) to ensure that no sites have been missed, and (2) to check for spelling errors or other sources of referential integrity problems that could manifest in large datasets.
+
+```{r}
+#| label: import-new-sites
+#| echo: true
+#| message: false
+#| warning: false
+
+############
+### Fish ###
+############
+
+# Import all fish data files:
+
+larval_data <- rio::import(file = paste0(larvae_Y7_wd, "2026ARI_MER_larval_data_V2_amended.csv"))
+adult_catches <- rio::import(file = paste0(larvae_Y7_wd, "2026ARI_GOUL_FISH_ADULT_CATCHES.csv"))
+length_weight_data <- rio::import(file = paste0(larvae_Y7_wd, "2026ARI_GOUL_FISH_LENGTH_WEIGHT.csv"))
+
+larval_SamplePoints <- larval_data$SamplePoint
+adult_SamplePoints <- adult_catches$samplePointName
+length_weight_SamplePoints <- length_weight_data$samplePointName
+
+# All SamplePoints from 2026:
+fish_SamplePoints <- unique(c(larval_SamplePoints, adult_SamplePoints, length_weight_SamplePoints))
+new_samplePointName_names <- fish_SamplePoints[!fish_SamplePoints %in% GNT_SamplePoints$SamplePointName]
+# "Broken", "Goulburn", "Campaspe", "Lodden", "Toolamba Cemetery Bend", "Pogue Rd", "Punt Rd" 
+
+# "Toolamba Cemetery Bend", "Pogue Rd", "Punt Rd" - these are not new and don't need to be added.
+# Goulburn River -36.13110, 145.00313 (@ Yambuna – same as site used in previous years)
+
+# The sampling locations used in 2025 (first year of new sampling effort) were:
+# Broken River -36.39730, 145.38183
+# Campaspe River -36.14484, 144.73618
+# Lodden River -35.66461, 143.91532
+
+# get rows with new samplePointNames, only if the number of new rows is equal to the number of new names:
+# if (length(new_samplePointName_names) == nrow(
+#   fish_sample_points_revised[fish_sample_points_revised$NAME %in% new_samplePointName_names, ])){
+#   fish_samplePointName <- fish_sample_points_revised[fish_sample_points_revised$NAME %in% new_samplePointName_names, ]
+# } else {
+#   warning("Number of new sample point names does not equal number of rows retrieved from fish sample points revised.")
+#   fish_samplePointName <- NULL
+# }
+                                                                                                                                    
+##################
+### Vegetation ###
+##################
+
+# Veg sites and sample units are checked here
+
+# Import vegetation site data:
+veg_data <- rio::import_list(file = paste0(veg_Y7_wd, "GOULB_VEG_ALL_2014-26_UoM_sent_11June2026.xlsx"))
+veg_all_samples <- veg_data$`#ALL_DATA_2014-26`
+
+# Check for new sites in vegetation data:
+new_veg_sites <- unique(veg_all_samples$SamplePointName[!veg_all_samples$SamplePointName %in% GNT_SamplePoints$SamplePointName])
+
+# If none, move on to sample units:
+new_veg_sample_units <- unique(veg_all_samples$SampleLocUnitID[!veg_all_samples$SampleLocUnitID %in% GNT_Veg_Sites$samplingUnitID])
+# 31 new sample units to be added to VegSamplingUnits table in MDMS
+
+#  [1] "DT_T11_D21", "DT_T12_D16", "DT_T12_D23", "DT_T12_D30", "DT_T4_D17", "DT_T6_D14", "DT_T6_D22", "DT_T9_D13"     
+#  [9] "DT_T11_D12", "DT_T11_D18", "DT_T11_D20", "DT_T11_D26", "DT_T12_D14", "DT_T12_D20", "DT_T12_D22", "DT_T12_D24"    
+# [17] "DT_T12_D26", "DT_T12_D28", "DT_T12_D41", "DT_T13_D10", "DT_T13_D7", "DT_T13_D9", "DT_T15_D13", "DT_T15_D24"    
+# [25] "DT_T6_D27", "DT_T9_D12", "DT_T9_D7", "DT_T9Camp_D11", "MB_Left_T1_D4", "MB_Left_T13_D13", "DT_T9_D22" 
+
+#####################
+### Invertebrates ###
+#####################
+
+# The invertebrates dataset does not need to be added to the MDMS, so skipping for now.
+# 
+# Import invertebrates data:
+# 
+# inverts_data <- rio::import_list(file = paste0(inverts_Y7_wd, "2024.25 Crustacean Data for Angus.xlsx"))
+# inverts_notes <- inverts_data$Notes[1:9,]
+# inverts_sites <- inverts_notes$Site
+# inverts_notes$SamplePoint <- c("King Parrot Creek Goulburn Valley Highway
+# ", 
+#                                "Kirwans Bridge", # New site?
+#                                "Moss Road",
+#                                "Murchison",
+#                                "Toolamba Cemetery Bend",
+#                                "Broken DVTR", # Broken river??
+#                                "Lord Road", # New site?
+#                                "McCoys Bridge",
+#                                "Stewarts Bridge"
+#                                )
+
+# [1] "King Parrot Creek at Goulburn Valley Highway" "Goulburn River at Kirwans Bridge"            
+# [3] "Goulburn River at Moss Rd"                    "Goulburn River at Salas Rd Murchison"        
+# [5] "Goulburn River at Cemetery Bend"              "Broken River at Keadys"                      
+# [7] "Goulburn River at  Lord Rd"                   "Goulburn River at McCoys Bridge"             
+# [9] "Goulburn River at Stewarts Bridge"
+
+# # New site data provided by Claudette Keller:
+# inverts_sites_from_database <- rio::import_list(file = paste0(inverts_Y6_wd, "Goulburn Sites MER 2.0 - Database name 2025.xlsx"))
+# inverts_all_sites <- inverts_sites_from_database$`Site Details and Sampling (2)`
+# inverts_all_sites$`Site Name`
+
+# [1] "King Parrot Creek at Goulburn Valley Highway; Kerrisdale "     "Goulburn River at Kirwans Bridge Rd"*                          
+# [3] "Goulburn River at Moss Rd; Goulburn Weir "                     "Goulburn River at Salas Road, Murchison"                      
+# [5] "Goulburn River at Cemetery Bend, Toolamba"                     "Goulburn River at Riverview Drive"                            
+# [7] "Broken River at Keadys Bridge Streamside Reserve; Kialla East"* "Goulburn River off Lord Road"*                                 
+# [9] "Goulburn River at McCoys Bridge"                               "Goulburn River at Murrumbidgee Road"                          
+# [11] "Goulburn River at Stewarts Bridge Road"   
+
+# Only need to add new sample points for Kirwans Bridge, Lord Road, and Keadys Bridge.
+
+##################
+### Metabolism ###
+##################
+
+# The metabolism dataset is in need of some re-structuring in future years.
+# Import metabolism site data:
+metabolism_sites <- rio::import_list(file = paste0(mbol_Y7_wd, "BASE_results all sites 010525 to 010526.xlsx"))
+
+# Trim columns past 49:
+metabolism_BASE_results_all <- metabolism_sites$BASE_results_ALL
+unlist(unique(lapply(strsplit(metabolism_BASE_results_all$File, " "), function(x) x[[1]][1])))
+# [1] "BrokenCkRice"       "BrokenRGowangardie" "McCoys"             "Murchison"          "BrokenCk"   
+
+# Nothing to add this year.
+
+
+######################
+### Bank Condition ###
+######################
+
+# Import all bank condition data files as a list:
+csv_files_y7 <- list.files(path = bank_Y7_wd, pattern = "\\.csv$", recursive = TRUE, full.names = TRUE) # 27
+bank_condition_list <- lapply(csv_files_y7, read.csv)
+bank_condition_df <- do.call(rbind, bank_condition_list)
+
+# Check for new sites in bank condition data (with strsplit()):
+bank_condition_sites <- unique(sapply(bank_condition_df$SamplePointName, function(x) strsplit(as.character(x), "_")[[1]][1]))
+bank_condition_sites # [1] "DarcysTrack"  "LochGarry"    "McCoysBridge" - no new sites
+
+
+```
+
+### 2.3. Adding new sites to the MDMS list of sites
+
+The following code chunk prepares a final list of sites that should form the basis of the updated SamplePoints table for upload to the MDMS. Two tables are created here: (1) SamplePoints table, and (2) VegSamplingUnits table. The new rows should be copy-pasted into the existing MDMS tables for upload.
+
+```{r}
+#| label: prepare-new-sites
+#| echo: true
+#| message: false
+#| warning: false
+#| results: 'asis'
+
+# Read in existing sites from the MDMS, prepared by Shane Brooks 2025:
+GNT_sites <- rio::import_list(file = paste0(MER2_Y7_mdms, "GRANT_Sites_2025_2026.xlsx"))
+veg_data <- rio::import_list(file = paste0(veg_Y7_wd, "GOULB_VEG_ALL_2014-26_UoM_sent_11June2026.xlsx"))
+veg_all_samples <- veg_data$`#ALL_DATA_2014-26`
+
+# Load Sample points and VegSample units from previous code chunk:
+GNT_SamplePoints <- GNT_sites$SamplePoints
+GNT_VegSamplingUnits <- GNT_sites$VegSamplingUnits
+
+# Load existing zones lookup table:
+GNT_zones_lookup <- unique(GNT_SamplePoints[,c("ZoneName", "Description")])
+GNT_zones_lookup <- GNT_zones_lookup[!GNT_zones_lookup$ZoneName == "not defined",]
+
+# The sampling locations used in 2025 (first year of new sampling effort) were:
+# Broken River -36.39730, 145.38183
+# Campaspe River -36.14484, 144.73618
+# Lodden River -35.66461, 143.91532
+
+fish_new_SamplePoints <- data.frame(SamplePointName = c("Mooroopna Railway Bridge", # i.e., Broken
+                                                              "Echuca Gauge",       # i.e., Campaspe
+                                                              "West Road"),         # i.e., Lodden
+                                    ZoneName = c("not defined", "not defined", "not defined"),
+                                    Description = c("Broken River at Railway Track; north of Honeysuckle Creek", 
+                                                          "Echuca Gauge at Campaspe River, near confluence of the Murray", 
+                                                          "West Road bridge over the Lodden River, Downstream of Kerang gauge."),
+                                    Latitude = c(-36.39730, -36.14484, -35.66461),
+                                    Longitude = c(145.38183, 144.73618, 143.91532),
+                                    Comment = c("Inactive gauge", "", ""))
+
+
+# Add new sample points from invertebrates and metabolism datasets:
+GNT_SamplePoints_updated <- rbind(GNT_SamplePoints, fish_new_SamplePoints)
+
+### Prepare new VegSamplingUnits table:
+
+# Identify new sample units in vegetation data:
+VegSamplingUnits_new <- unique(veg_all_samples[veg_all_samples$SampleLocUnitID %in% new_veg_sample_units, c("SampleLocUnitID", "TransectID",  "Dist", "samplePointName", "samplingUnitType")])
+
+# Strip site initial from TransectID:
+VegSamplingUnits_new$TransectID <- gsub("DT_|MB_|LG_", "", VegSamplingUnits_new$TransectID)
+colnames(VegSamplingUnits_new) <- c("SamplingUnitID", "TransectID", "QuadratPlotID", "SamplePointName", "SamplingUnitType")
+# Reorder as SamplingUnitID, SamplePointName, TransectID, QuadratPlotID, SamplingUnitType:
+VegSamplingUnits_new <- VegSamplingUnits_new[,c("SamplingUnitID", "SamplePointName", "TransectID", "QuadratPlotID", "SamplingUnitType")]
+VegSamplingUnits_new$ANAEType <- NA # Add ANAE Type column to be filled in later
+
+# Write both files to excel for copy-pasting to MDMS:
+rio::export(list(SamplePoints = GNT_SamplePoints_updated,
+                 VegSamplingUnits = VegSamplingUnits_new),
+            file = paste0(MER2_Y7_mdms, "GNT_Sites_new_2026.xlsx"))
+
+# Combine old and new VegSamplingUnits:
+GNT_VegSamplingUnits_updated <- rbind(GNT_VegSamplingUnits, VegSamplingUnits_new)
+
+# Check for consistency between SamplePoints in both dataframes:
+GNT_VegSamplingUnits_updated$SamplePointName[which(!GNT_VegSamplingUnits_updated$SamplePointName %in% GNT_SamplePoints_updated$SamplePointName)]
+# None - good!
+
+# Some QuadratPlotIDs have extra 0s entered - I'm not sure what the origin is of these 0s, but they
+# should be removed to match the format of existing QuadratPlotIDs in the full vegetation data
+# provided by Kay Morris, covering years 2014-2026:
+
+# Check for QuadratPlotIDs in VegSamplingUnits_new that don't match the format of QuadratPlotIDs in veg_all_years:
+error_dists <- GNT_VegSamplingUnits_updated$QuadratPlotID[which(!GNT_VegSamplingUnits_updated$QuadratPlotID %in% veg_all_samples$Dist)]
+
+# "D19.4"  "D110.3" "D120.4" "D190.5" - these are likely errors and should be handled somehow.
+# "D110.3" "D120.4" "D190.5"
+
+GNT_VegSamplingUnits_updated$Active <- "Y"
+GNT_VegSamplingUnits_updated$Active[GNT_VegSamplingUnits_updated$QuadratPlotID %in% error_dists] <- "N"
+GNT_VegSamplingUnits_updated$Comment <- NA
+GNT_VegSamplingUnits_updated$Comment[GNT_VegSamplingUnits_updated$QuadratPlotID %in% error_dists] <- "QuadratPlotID does not match format of existing QuadratPlotIDs in vegetation dataset. Likely an error that needs to be checked."
+
+# Remove the erroneous QuadratPlotIDs from the VegSamplingUnits_updated table for upload to MDMS:
+# GNT_VegSamplingUnits_updated <- GNT_VegSamplingUnits_updated[!GNT_VegSamplingUnits_updated$QuadratPlotID %in% error_dists, ]
+
+# Write both files to excel for direct uploading to MDMS:
+rio::export(list(SamplePoints = GNT_SamplePoints_updated,
+                 VegSamplingUnits = GNT_VegSamplingUnits_updated),
+            file = paste0(MER2_Y7_mdms, "GNT_Sites_updated_2026.xlsx"))
+
+```
+
+### 2.4. Adding new ANAE Types to the VegSamplingUnits table
+
+A new requirement of the Flow-MER 2.0 Vegetation dataset is the inclusion of ANAE Types for each sampling unit, which has been developed for the CEWH Office and Murray-Darling Basin Authority. The data standards specify that the ANAE Type field should be populated with specific codes that correspond to different vegetation types. Each ANAE type should ideally match to the vegetation class mapped by the CEWH classification scheme, which has been prepared as a shape file. The data can be downloaded from https://fed.dcceew.gov.au/datasets/1e57385ab8374f51b4b518a8cf571dbc/about.
+
+The following code chunk prepares a lookup table that matches each sampling unit to its corresponding ANAE Type based on spatial data, then exports the Sites and VegSamplingUnits tables with the new ANAE Type field populated for upload to the MDMS. The updated excel file `GRANT_allSites_2025.xlsx` may be directly uploaded to the MDMS.
+
+```{r}
+#| label: prepare-anae-types
+#| echo: true
+#| message: false
+#| warning: false
+#| results: 'asis'
+
+library(sf)
+# Read in vegetation sampling units shapefile:
+ANAEType_shp <- st_read(dsn = paste0(MER2_Y6_mdms, "ANAE_Wetlandsv3/Wetlands_ANAEv3.shp"))
+ANAEType_shp <- st_make_valid(ANAEType_shp)
+
+# Read in sites and vegetation sampling units locations:
+GNT_SamplePoints_updated <- rio::import(file = paste0(MER2_Y7_mdms, "GNT_Sites_updated_2026.xlsx"), sheet = "SamplePoints")
+GNT_VegSamplingUnits_updated <- rio::import(file = paste0(MER2_Y7_mdms, "GNT_Sites_updated_2026.xlsx"), sheet = "VegSamplingUnits")
+
+# Create a lookup table of sampling unit locations:
+GNT_VegSamplingUnits_coords <- unique(GNT_SamplePoints_updated[GNT_SamplePoints_updated$SamplePointName %in% GNT_VegSamplingUnits_updated$SamplePointName, c("SamplePointName", "Latitude", "Longitude")])
+
+# Perform spatial join to get ANAE Type for each site in GNT_VegSamplingUnits_coords:
+# Convert to sf object:
+GNT_VegSamplingUnits_coords <- st_as_sf(GNT_VegSamplingUnits_coords, coords = c("Longitude", "Latitude"), crs = 4326)
+
+GNT_VegSamplingUnits_coords <- st_transform(
+  GNT_VegSamplingUnits_coords,
+  st_crs(ANAEType_shp)
+)
+
+# Spatial join:
+GNT_VegSamplingUnits_coords <- st_join(GNT_VegSamplingUnits_coords, ANAEType_shp[, c("ANAE_TYPE")], left = TRUE)
+GNT_VegSamplingUnits_updated$ANAEType <- GNT_VegSamplingUnits_coords$ANAE_TYPE[match(GNT_VegSamplingUnits_updated$SamplePointName, GNT_VegSamplingUnits_coords$SamplePointName)]
+
+# Remove coding from the start of each ANAE Type (e.g., "Rp1.4: " and "F1.4: "):
+GNT_VegSamplingUnits_updated$ANAEType <- gsub("^[A-Za-z0-9]+\\.\\d+: ", "", GNT_VegSamplingUnits_updated$ANAEType)
+
+# Write updated VegSamplingUnits table with ANAE Types to excel for upload to MDMS:
+rio::export(list(SamplePoints = GNT_SamplePoints_updated,
+                 VegSamplingUnits = GNT_VegSamplingUnits_updated),
+            file = paste0(MER2_Y7_mdms, "GNT_Sites_updated_2026.xlsx"))
+
+```
+
+### 2.5. Notes on preparing SamplePoints table for MDMS upload
+
+I recommend the following changes to be made in future Flow-MER monitoring years:
+
+-   The Data Manager contact all discipline leads to inform them of the most up-to-date samplePoints table from the MDMS, and provide a template for indicating which sites were sampled, and if any new samplePoints to be added. This should be done before discipline leads have prepared their data for the University of Melbourne.
+
+-   Discipline leads must ensure that all data rows have a corresponding MDMS samplePoint reference.
+
+    -   This can be in the form of a column in the main data sheet, or as a separate metadata sheet.
+
+    -   All existing samplePoints should be identified by their exact name as per the MDMS samplePoints table.
+
+    -   Any new samplePoints may be given a name for the MDMS or given a dummy name ('newSamplePoint'). Whatever the case, discipline leads must be clear that any new samplePoints are not already existing in the current MDMS.
+
+General questions for Angus/team leads:
+
+1.  Are there any new data fields that need to be added to the MDMS for Flow-MER 2.0?
+
+    -   E.g., SiteCode in sites table?
+
+    -   E.g., bioindicators in invertebrates dataset?
+
+2.  Are there any data fields that are no longer required and can be removed from the MDMS for Flow-MER 2.0?
+
+    -   E.g., replace SamplePointName with SiteCode as the primary key
+
+### 2.6. Addendum - removing erroneous QuadratPlotIDs from VegSamplingUnits table
+
+From the historical GRANT area sites table, there were 4 QuadratPlotIDs that did not match the format of existing QuadratPlotIDs in the vegetation dataset. These are likely errors, and should be removed from the VegSamplingUnits table in the MDMS. The following code chunk identifies these erroneous QuadratPlotIDs and prepares an updated VegSamplingUnits table with these entries removed for upload to the MDMS.
+
+```{r}
+#| label: remove-erroneous-quadratplotids
+#| echo: true
+#| message: false
+#| warning: false
+
+# Read in sites and vegetation sampling units locations:
+GNT_SamplePoints_updated <- rio::import(file = paste0(MER2_Y7_mdms, "GNT_Sites_updated_2026.xlsx"), sheet = "SamplePoints")
+GNT_VegSamplingUnits_updated <- rio::import(file = paste0(MER2_Y7_mdms, "GNT_Sites_updated_2026.xlsx"), sheet = "VegSamplingUnits")
+
+# Identify erroneous QuadratPlotIDs:
+error_dists <- GNT_VegSamplingUnits_updated$QuadratPlotID[which(GNT_VegSamplingUnits_updated$Comment == "QuadratPlotID does not match format of existing QuadratPlotIDs in vegetation dataset. Likely an error that needs to be checked.")]
+
+# Save only the erroneous lines for Shane:
+GNT_VegSamplingUnits_errors <- GNT_VegSamplingUnits[GNT_VegSamplingUnits$QuadratPlotID %in% error_dists, ]
+
+# Remove rows with erroneous QuadratPlotIDs:
+GNT_VegSamplingUnits_corrected <- GNT_VegSamplingUnits[!GNT_VegSamplingUnits$QuadratPlotID %in% error_dists, ]
+
+# Write updated VegSamplingUnits table to excel for upload to MDMS:
+rio::export(list(VegSamplingUnits = GNT_VegSamplingUnits_corrected),
+            file = paste0(MER2_Y7_mdms, "GRANT_VegSamplingUnits_noErrors_2026.xlsx"))
+
+# Write erroneous lines to excel for Shane:
+rio::export(list(VegSamplingUnits_Errors = GNT_VegSamplingUnits_errors),
+            file = paste0(MER2_Y7_mdms, "GRANT_VegSamplingUnits_Errors_2026.xlsx"))
+
+# Re-write the full Sites table with the corrected VegSamplingUnits table for upload to MDMS:
+rio::export(list(SamplePoints = GNT_SamplePoints_updated,
+                 VegSamplingUnits = GNT_VegSamplingUnits_updated),
+            file = paste0(MER2_Y7_mdms, "GNT_Sites_updated_2026.xlsx"))
+
+```
+
+## 3. Adult fish data preparation
+
+The following section outlines the steps taken to prepare the adult fish data for upload to the MDMS. There are four tables associated with the adult fish datasets in the MDMS:
+
+### 3.1. FishSurveyEffort
+
+The FishSurveyEffort table relates to the samples taken during fish surveys, but does not contain catch data. The following **fields** should be populated (required [**underlined**]{.underline}):
+
+-   [**SamplePointName**]{.underline}$*\dagger$: Lookup from SamplePoints table
+-   [**SampleDate**$*$]{.underline}: Date: Between 01-Jul-2014 and 01-Jul-2030
+-   [**SampleType**]{.underline}$*\dagger$: (Angling, CoarseFyke, FineFyke, ElectroBoat, ElectroBackpack, BaitTrap, SetLines, CourseSeine, FineSeine, CoarseJumboFyke, FineJumboFyke)
+-   [**SampleNumber**$*$]{.underline}: Whole number between 1 and 50
+-   [**StartDateTime**]{.underline}$\dagger$: Date/time: Between 01-Jul-2014 and 01-Jul-2030
+-   [**EndDateTime**]{.underline}$\dagger$: Date/time: Between 01-Jul-2014 and 01-Jul-2030
+-   [**TotalTripSamples**]{.underline}: Whole number between 1 and 100
+-   [**Pooled**]{.underline}: Does the sample contain pooled subsamples? Y/N
+-   [**SampleDurationSec**]{.underline}: Whole number
+-   **SeineArea**: Numeric
+-   **CompDataID**: Lookup from: ComplementaryDataSources (Global)
+-   **Comment**: Text
+
+Fields denoted by $*$ and $\dagger$ must contain a unique combination of values for each record.
+
+### 3.2. FishAdultCatch
+
+The FishAdultCatch table contains the adult fish catch data. There are nine **fields** that should be populated (required [**underlined**]{.underline}):
+
+### 3.3. FishAge
+
+### 3.4. FishLengthWeight
+
+### 3.5. Preparing adult fish datasets for MDMS upload
+
+The following code chunk implements the steps taken to prepare each of the four adult fish tables for upload to the MDMS.
+
+```{r}
+#| label: fish-data
+#| echo: true
+#| message: false
+#| warning: false
+#| results: 'hide'
+
+# Set filepath to file:
+source("code/filepaths_mer1.R")
+source("code/filepaths_mer2.R")
+
+fish_adult_data <- rio::import(file = paste0(larvae_Y7_wd, "2026ARI_GOUL_FISH_ADULT_CATCHES.csv"))
+fish_length_weight_data <- rio::import(file = paste0(larvae_Y7_wd, "2026ARI_GOUL_FISH_LENGTH_WEIGHT.csv"))
+
+# Fix date formats in both datasets:
+fish_adult_data$sampleDate <- as.Date(fish_adult_data$sampleDate, format = "%d/%m/%Y")
+fish_length_weight_data$sampleDate <- as.Date(fish_length_weight_data$sampleDate, format = "%d/%m/%Y")
+
+# Import previous years' MDMS data:
+GNT_fish_2025 <- rio::import_list(file = paste0(MER2_Y6_mdms, "GRANT_Fish_2025.xlsx"))
+
+# Import fish species list:
+fish_species_list <- rio::import(file = paste0(MER2_Y6_mdms, "GNT_Fish_template.xlsx"), sheet = "FishSpeciesList")
+
+### Prepare FishSurveyEffort table:
+
+# Table takes the following fields:
+# SamplePointName, SampleDate, SampleType, SampleNumber, StartDateTime, EndDateTime, TotalTripSamples, Pooled, Comment
+
+fish_survey_effort <- fish_adult_data[, c("samplePointName", "sampleDate", "sampleType", "sampleNo", "sampleDateStart", "sampleDateEnd", "totalTripSamples", "comments")]
+colnames(fish_survey_effort) <- c("SamplePointName", "SampleDate", "SampleType", "SampleNumber", "StartDateTime", "EndDateTime", 
+                                  "TotalTripSamples", "Comment")
+fish_survey_effort$Pooled <- "N" # Samples are not pooled
+fish_survey_effort <- unique(fish_survey_effort) # Take only the survey information (catches are truncated)
+
+# Convert StartDateTime, and EndDateTime to correct format:
+fish_survey_effort$StartDateTime <- as.POSIXct(fish_survey_effort$StartDateTime, format = "%d/%m/%Y %H:%M")
+fish_survey_effort$EndDateTime <- as.POSIXct(fish_survey_effort$EndDateTime, format = "%d/%m/%Y %H:%M")
+
+# There likely won't have been any surveys conducted before 6AM or after 7PM, so add 12 hours to any surveys with a start time before 7AM:
+library(lubridate)
+fish_survey_effort$StartDateTime <- ifelse(as.numeric(format(fish_survey_effort$StartDateTime, "%H")) < 6, 
+                                              fish_survey_effort$StartDateTime + hours(12),
+                                              fish_survey_effort$StartDateTime)
+
+fish_survey_effort$EndDateTime <- ifelse(as.numeric(format(fish_survey_effort$EndDateTime, "%H")) < 7, 
+                                            fish_survey_effort$EndDateTime + hours(12),
+                                            fish_survey_effort$EndDateTime)
+
+# Convert from days since 1970 to date format:
+fish_survey_effort$StartDateTime <- as.POSIXct(fish_survey_effort$StartDateTime, origin = "1970-01-01 00:00")
+fish_survey_effort$EndDateTime <- as.POSIXct(fish_survey_effort$EndDateTime, origin = "1970-01-01 00:00")
+
+# Find time difference between start and end dates:
+fish_survey_effort$SampleDurationSec <- ifelse(is.na(fish_survey_effort$EndDateTime), 90, as.numeric(difftime(fish_survey_effort$EndDateTime, fish_survey_effort$StartDateTime, units = "mins")))
+
+# Stagger StartDateTime and EndDateTime by even increments (with even time differences between samples), by SampleDurationSec:
+# Check this with the current MDMS standard... may have changed between 2025 to 2026.
+fish_survey_effort$StartDateTime <- fish_survey_effort$StartDateTime + (fish_survey_effort$SampleNumber - 1) * (fish_survey_effort$SampleDurationSec / fish_survey_effort$TotalTripSamples) * 60
+fish_survey_effort$EndDateTime <- fish_survey_effort$StartDateTime + 90 # add 90 seconds to start time for end time, as per typical sample duration for fish surveys in the GRANT area (this is a bit of a hack, but it is necessary to ensure that start and end times are staggered by even increments based on sample number and total trip samples, and that there are no overlapping start and end times between samples).
+
+# Add comment indicating that start and end times were staggered based on sample number and total trip samples:
+fish_survey_effort$Comment <- ifelse(fish_survey_effort$SampleNumber > 0, 
+                                      paste0("Start and end times staggered by 90 seconds, interval based on sample number and total trip samples. Original start time: ", format(fish_survey_effort$StartDateTime - (fish_survey_effort$SampleNumber - 1) * (fish_survey_effort$SampleDurationSec / fish_survey_effort$TotalTripSamples) * 60, "%Y-%m-%d %H:%M"), 
+                                             ". Original end time: ", format(fish_survey_effort$EndDateTime - (fish_survey_effort$SampleNumber - 1) * (fish_survey_effort$SampleDurationSec / fish_survey_effort$TotalTripSamples) * 60, "%Y-%m-%d %H:%M")),
+                                      fish_survey_effort$Comment)
+
+### Checking species names against species list:
+# fish_adult_data$speciesName[which(!fish_adult_data$speciesName %in% fish_species_list$ScientificName)] # 0
+
+
+### Prepare FishAdultCatch table:
+
+# SamplePointName, SampleDate, SampleType, SampleNumber, ScientificName, Count, ObservedCount, Comment
+fish_adult_catch <- fish_adult_data[, c("samplePointName", "sampleDate", "sampleType", "sampleNo", "speciesName", "count", "comments")]
+
+colnames(fish_adult_catch) <- c("SamplePointName", "SampleDate", "SampleType", "SampleNumber", "ScientificName", "Count", "Comment")
+fish_adult_catch <- unique(fish_adult_catch)
+
+fish_adult_catch$SampleDate <- as.Date(fish_adult_catch$SampleDate, format = "%d/%m/%Y")
+
+# Aggregate any catches with the same SamplePointName, SampleDate, SampleType, SampleNumber, and ScientificName by summing the Count field:
+fish_adult_catch <- aggregate(Count ~ SamplePointName + SampleDate + SampleType + SampleNumber + ScientificName, data = fish_adult_catch, sum)
+
+### Prepare FishAge table:
+# SamplePointName, SampleDate, SampleType, SampleNumber, FishNumber, IndividualID, ScientificName, 
+# TotalLength, ForkLength, Weight, AgeAdult, AgeLarvae, Comment
+
+# No age data: leave blank for now.
+fish_age <- fish_length_weight_data[, c("samplePointName", "sampleDate", "sampleType", "sampleNumber", 
+                                        "fishNumber",  "individualid", "speciesName", "totalLength", "forkLength", "comment")]
+colnames(fish_age) <- c("SamplePointName", "SampleDate", "SampleType", "SampleNumber", 
+                        "FishNumber", "IndividualID", "ScientificName", "TotalLength", "ForkLength", "Comment")
+
+# Create IndividualID for each fish by combining SamplePointName, SampleDate, SampleType, SampleNumber, and FishNumber:
+fish_age$IndividualID <- paste(toupper(fish_age$ScientificName), toupper(substr(fish_age$SamplePointName, 1, 3)), fish_age$SampleDate, "EB", paste0("S", fish_age$SampleNumber), paste0("F", fish_age$FishNumber), sep = "_")
+
+fish_age$Comment <- "No age data available."
+
+### Prepare FishLengthWeight table:
+
+# SamplePointName, SampleDate, SampleType, SampleNumber, FishNumber, IndividualID, ScientificName, 
+# TotalLength, ForkLength, Weight, Comment
+fish_length_weight <- fish_length_weight_data[, c("samplePointName", "sampleDate", "sampleType", "sampleNumber", "fishNumber", "individualid",
+                                                  "speciesName", "totalLength", "forkLength", "weight", "comment")]
+
+colnames(fish_length_weight) <- c("SamplePointName", "SampleDate", "SampleType", "SampleNumber", "FishNumber", "IndividualID",
+                                  "ScientificName", "TotalLength", "ForkLength", "Weight", "Comment")
+
+fish_length_weight$SampleDate <- as.Date(fish_length_weight$SampleDate, format = "%d/%m/%Y")
+
+# Create IndividualID for each fish by combining SamplePointName, SampleDate, SampleType, SampleNumber, and FishNumber:
+fish_length_weight$IndividualID <- paste(toupper(fish_length_weight$ScientificName), toupper(substr(fish_length_weight$SamplePointName, 1, 3)), fish_length_weight$SampleDate, "EB", paste0("S", fish_length_weight$SampleNumber), paste0("F", fish_length_weight$FishNumber), sep = "_")
+
+
+### Harmonise sample point names between all tables:
+
+# Read in updated samplepoints table:
+GNT_SamplePoints_updated <- rio::import_list(file = paste0(MER2_Y6_mdms, "GRANT_allSites_2025.xlsx"))
+fish_data_list <- list(fish_survey_effort, fish_adult_catch, fish_age, fish_length_weight)
+
+# Rename sample point names in all tables to match those in the updated sample points table:
+for (i in 1:length(fish_data_list)){
+  # Reverting to typo - will fix with Shane later
+  fish_data_list[[i]]$SamplePointName[fish_data_list[[i]]$SamplePointName == "Toolamba Cemetery Bend"] <- "Toolamba Cemetary Bend"
+  fish_data_list[[i]]$SamplePointName[fish_data_list[[i]]$SamplePointName == "Punt Rd"] <- "Punt Road"
+  fish_data_list[[i]]$SamplePointName[fish_data_list[[i]]$SamplePointName == "Pogue Rd"] <- "Pogue Road"
+  
+  # Double-check date is in the right format:
+  if ("SampleDate" %in% colnames(fish_data_list[[i]])){
+    fish_data_list[[i]]$SampleDate <- as.Date(fish_data_list[[i]]$SampleDate, format = "%d-%m-%Y")
+  }
+  
+  # Last check that rows are all unique:
+  fish_data_list[[i]] <- unique(fish_data_list[[i]])
+}
+  
+# Check for any remaining inconsistencies in sample point names between tables in list:
+for (i in 1:length(fish_data_list)){
+  print(paste0("Table ", i, ": ", fish_data_list[[i]]$SamplePointName[which(!fish_data_list[[i]]$SamplePointName %in% GNT_SamplePoints_updated$SamplePoints$SamplePointName)]))
+}
+
+names(fish_data_list) <- c("fish_survey_effort", "fish_adult_catch", "fish_age", "fish_length_weight")
+
+list2env(fish_data_list, envir = .GlobalEnv)
+
+# write all tables to excel for upload to MDMS:
+WriteXLS::WriteXLS(c("fish_survey_effort", "fish_adult_catch", "fish_age", "fish_length_weight"),
+                  ExcelFileName = paste0(MER2_Y7_mdms, "GRANT_Fish_2026.xlsx"),
+                  SheetNames = c("FishSurveyEffort", "FishAdultCatch", "FishAge", "FishLengthWeight"),
+                  row.names = FALSE)
+
+
+```
+
+## 4. Larval fish datasets
+
+The following section outlines the steps taken to prepare the larval fish data for upload to the MDMS. There are two tables associated with the larval fish datasets in the MDMS:
+
+### 4.1. LarvaeSurveyEffort
+
+### 4.2. FishLarvaeCounts
+
+```{r}
+#| label: fish-larvae-data
+#| echo: true
+#| message: false
+#| warning: false
+#| results: 'hide'
+
+# Read in datasets:
+fish_larvae_data <- rio::import(file = paste0(larvae_Y7_wd, "2026ARI_MER_larval_data_V2_amended.csv"))
+fish_species_list <- rio::import(file = paste0(MER2_Y6_mdms, "GNT_Fish_template.xlsx"), sheet = "FishSpeciesList")
+library(lubridate)
+
+# replace NAs in count:
+fish_larvae_data$count[fish_larvae_data$speciesName == "No Fish"] <- 0
+
+# fix SamplePoints:
+fish_larvae_data$SamplePoint[fish_larvae_data$SamplePoint == "Broken"] <- "Mooroopna Railway Bridge"
+fish_larvae_data$SamplePoint[fish_larvae_data$SamplePoint == "Goulburn"] <- "Yambuna"
+fish_larvae_data$SamplePoint[fish_larvae_data$SamplePoint == "Campaspe"] <- "Echuca Gauge"
+fish_larvae_data$SamplePoint[fish_larvae_data$SamplePoint == "Lodden"] <- "West Road"
+
+#####
+
+# I suspect that the startDateTime and endDateTime fields have been entered without leading 0s, and swapped in the original data, as the start times are mostly in the afternoon and the end times are mostly in the morning, which is unlikely for larval fish sampling. This means there are two errors consistent across the dataset - check this with ARI if possible.
+
+# Swap startDateTime and endDateTime data:
+# fish_larvae_data$temp <- fish_larvae_data$startDateTime # store startDateTime in temporary variable
+# fish_larvae_data$startDateTime <- fish_larvae_data$endDateTime # replace startDateTime with endDateTime
+# fish_larvae_data$endDateTime <- fish_larvae_data$temp # replace endDateTime with temporary variable
+# fish_larvae_data$temp <- NULL # remove temporary variable
+
+## UPDATE: I was wrong about the start and end times being swapped - they are correct as is, but they are in the wrong format (HMM instead of HH:MM), and some end times are missing. The following code chunk corrects these issues by swapping the start and end times, imputing missing start times, and converting all times to the correct format for upload to the MDMS.
+
+#####
+
+
+# convert startDateTime and endDateTime to correct format (HH:MM):
+# Imputing an estimated start time of 9:30AM (+ sampleNo) for missing start times:
+fish_larvae_data$Comment[which(is.na(fish_larvae_data$endDateTime))] <- "end time imputed, with an estimated start time of 9:31AM for sample number 1, and staggered by 1 minute for each subsequent sample number."
+
+# Convert to POSIXct format:
+fish_larvae_data$startDateTime <- as.POSIXct(fish_larvae_data$startDateTime, format = "%d/%m/%Y %H:%M")
+fish_larvae_data$endDateTime <- as.POSIXct(fish_larvae_data$endDateTime, format = "%d/%m/%Y %H:%M")
+fish_larvae_data$SampleDate <- as.Date(fish_larvae_data$SampleDate, format = "%d/%m/%Y")
+
+
+# Calculate SampleDurationSec:
+fish_larvae_data$SampleDurationSec <- as.numeric(difftime(fish_larvae_data$endDateTime, fish_larvae_data$startDateTime, units = "secs"))
+
+# Check that all species names are in the fish species list:
+fish_larvae_data$speciesName[which(!fish_larvae_data$speciesName %in% fish_species_list$ScientificName)] # 1: "hypseleotris spp"
+fish_larvae_data$speciesName <- paste0(toupper(substr(fish_larvae_data$speciesName, 1, 1)), substring(fish_larvae_data$speciesName, 2)) # convert to title case to match species list
+fish_larvae_data$speciesName[which(!fish_larvae_data$speciesName %in% fish_species_list$ScientificName)] # 0 - All good!
+
+### Larvae survey effort table:
+larvae_survey_effort <- unique(fish_larvae_data[, c("SamplePoint", "SampleDate", "SampleType", "sampleNo", "startDateTime", "endDateTime", 
+                                             "totalTripSamples", "pooled", "SampleDurationSec", "VolumeFiltered", "qualityVolumeFiltered",
+                                             "Comment")])
+
+# Fix column names:
+colnames(larvae_survey_effort) <- c("SamplePointName", "SampleDate", "SampleType", "SampleNumber", "StartDateTime", "EndDateTime", 
+                                      "TotalTripSamples", "Pooled", "SampleDurationSec", "VolumeFiltered", "QualityVolumeFiltered",
+                                      "Comment")
+
+# Checking uniqueness constraints on larvae_survey_effort:
+# SamplePointName|SampleDate|SampleType|SampleNumber:
+which(duplicated(larvae_survey_effort[, c("SamplePointName", "SampleDate", "SampleType", "SampleNumber")])) # 0 duplicates - good!
+
+# Uniqueness constraint on startDateTime and endDateTime requires staggering for some obs:
+which(duplicated(larvae_survey_effort[, c("StartDateTime", "EndDateTime")])) # 2 duplicates - need to stagger start and end times for these obs
+
+duplicated_times <- which(duplicated(larvae_survey_effort[, c("StartDateTime", "EndDateTime")]))
+# [1] 13 25 27 29 32 35 45 54 57
+larvae_survey_effort$StartDateTime[duplicated_times] <- larvae_survey_effort$StartDateTime[duplicated_times] + 60 # add 60 seconds to start time for duplicates
+larvae_survey_effort$EndDateTime[duplicated_times] <- larvae_survey_effort$EndDateTime[duplicated_times] + 60 # add 60 seconds to end time for duplicates
+larvae_survey_effort$Comment[duplicated_times] <- ifelse(is.na(larvae_survey_effort$Comment[duplicated_times]),
+                                                     "Start and end times staggered by 60 seconds to ensure uniqueness.",
+                                                     paste0(larvae_survey_effort$Comment[duplicated_times], ", start and end times staggered by 60 seconds to ensure uniqueness."))
+
+### Fish larvae counts:
+fish_larvae_counts <- fish_larvae_data[, c("SamplePoint", "SampleDate", "SampleType", "sampleNo", "speciesName", "count", "Comment")]
+
+# Fix column names:
+colnames(fish_larvae_counts) <- c("SamplePointName", "SampleDate", "SampleType", "SampleNumber", "ScientificName", "Count", "Comment")
+
+# Checking uniqueness constraints:
+# SamplePointName|SampleDate|SampleType|SampleNumber|ScientificName
+which(duplicated(fish_larvae_counts[, c("SamplePointName", "SampleDate", "SampleType", "SampleNumber", "ScientificName")])) # 0 duplicates - good!
+
+# "No Fish" should be given a value of 1 (I think):
+fish_larvae_counts$Count[fish_larvae_counts$ScientificName == "No Fish"] <- 1
+fish_larvae_counts$Comment[fish_larvae_counts$ScientificName == "No Fish"] <- "Count of 1 assigned to 'No Fish' records, as per previous MDMS data standard."
+
+### Write to excel for upload to MDMS:
+WriteXLS::WriteXLS(c("larvae_survey_effort", "fish_larvae_counts"),
+                  ExcelFileName = paste0(MER2_Y7_mdms, "GRANT_LarvalFish_2026.xlsx"),
+                  SheetNames = c("LarvaeSurveyEffort", "FishLarvaeCounts"),
+                  row.names = FALSE)
+
+```
+
+## 5. Vegetation data preparation
+
+The following section outlines the steps taken to prepare the fish data for upload to the MDMS. There are four tables associated with the vegetation datasets in the MDMS:
+
+### 5.1. VegTripGrouping
+
+VegTripGrouping table relates to the vegetation survey trips, but does not contain survey data. There are five **fields** that should be populated (required [**underlined**]{.underline}):
+
+-   [**TripID**$*$]{.underline}: Unique identifier for each vegetation survey trip
+-   [**startDate**$*$]{.underline}: Date: 01-Jan-1900 or after
+-   [**endDate**]{.underline}: Date: 01-Jan-1900 or after
+-   [**totalPlotsSampled**]{.underline}: Whole number: 0 or greater
+-   [**totalTransectsSampled**]{.underline}: Whole number: 0 or greater
+
+All fields are required for this table. Fields marked with $*$ must have unique entries for each record.
+
+### 5.2. VegCommunitySurvey
+
+The VegCommunitySurvey table contains the vegetation survey data. There are 21 **fields** that should be populated (required [**underlined**]{.underline}):
+
+-   [**TripID**]{.underline}: Unique identifier for each vegetation survey trip
+-   [**SamplingUnitID**$\dagger$]{.underline}: Lookup from VegSamplingUnits table
+-   [**SampleDate**$\dagger$]{.underline}: Date: 01-Jan-1900 or after
+-   **CanopyCover**: Number between 0 and 100
+-   **LitterCover**: Number between 0 and 100
+-   **LichenMossCover**: Number between 0 and 100
+-   **BareGroundCover**: Number between 0 and 100
+-   **DeadTreeCover:** Number between 0 and 100
+-   **LogCover**: Number between 0 and 100
+-   **PlantBases:** Number between 0 and 100
+-   **PercentInundated**: Number between 0 and 100
+-   **WaterDepth**: Number, 0 or greater
+-   **QualityDepth**: Rating number between 0 and 5
+-   **SoilMoisture**: Text from: Submerged, Waterlogged, Damp, Dry
+-   **DurationDry**: Whole number (days), 0 or greater
+-   **QualityDurationDry**: Rating number between 1 and 5
+-   **MaxDepthPrev**: Number: 0 or greater
+-   **QualityMaxDepthPrev**: Rating number between 1 and 5
+-   **DurationPrevInundation**: Whole number (days), 0 or greater
+-   **QualityPrevInundation**: Rating number between 1 and 5
+-   **Comment**: Text (any)
+
+Fields denoted by $\dagger$ must contain a unique combination of values for each record.
+
+Most fields in this table are optional. The data supplied by the discipline lead contains data for the required fields, but likely will not contain data for all optional fields.
+
+### 5.3. VegSpeciesAbundance
+
+The VegSpeciesAbundance table contains the species-level vegetation sample data. There are six **fields** that should be populated (required [**underlined**]{.underline}):
+
+-   [**SamplingUnitID**$\dagger$]{.underline}: Unique identifier for each vegetation sample
+-   [**SampleDate**$\dagger$]{.underline}: Date: 01-Jan-1900 or after
+-   [**Stratum**$\dagger$]{.underline}: Text from: Groundlayer, Understorey, Overstorey
+-   [**ScientificName**$\dagger$]{.underline}: Lookup from PlantSpeciesList (Global)
+-   [**PercentCover**]{.underline}: Number between 0 and 100
+-   **Comment**: Text (any)
+
+Fields denoted by $\dagger$ must contain a unique combination of values for each record.
+
+### 5.4. VegRecruitment (Not required in Flow-MER 2.0)
+
+The VegRecruitment table contains data on vegetation recruitment at each sampling unit. We do not upload data relating to vegetation recruitment to the MDMS for Flow-MER 2.0, so this table is not required.
+
+### 5.5. Preparing vegetation datasets for MDMS upload
+
+The code chunks below compiles the data from the full vegetation dataset for year 2025 only, and prepares each of the four vegetation tables for upload to the MDMS.
+
+Notes:
+
+QuadratPlotID There are a couple of errors on the distance recorded for a couple of transect (the original looks OK). I have marked this up on the excel sheet you sent. This is usually recorded as Distance on the file I sent to UoM.
+
+Plant Cover checks When you calculate the data summaries are you just checking that no species has a cover \> 100%. The summary table indicates it is the summed cover which doesn’t reflect what I think data is.
+
+#### VegInundationHistory
+
+Inundation was determined for each sampling unit on each sampling date by comparing the surveyed ground elevation of the sampling unit (surveyElevationRecorded, m AHD) with the water surface elevation at [gauge name] (Elevation_mAHD, m AHD). A sampling unit was classed as inundated when the water surface elevation exceeded its ground elevation, and as “no water” otherwise. Observations without a recorded ground elevation could not be classified and were excluded from the analysis.
+
+To attribute inundation to environmental water (eWater) or natural flows, we used two further variables at the gauge: the discharge attributable to environmental water delivery (Eflow, ML/day) and the water surface elevation expected in the absence of environmental water (mAHD_no_eflow, m AHD). The latter was derived by [data provider] from a water balance model, and we used it as supplied. An eWater contribution was recorded when Eflow was greater than zero and the observed water surface elevation exceeded mAHD_no_eflow, that is, when environmental water measurably raised the water level. Inundated observations were then assigned to one of three categories:
+
+eWater only: the sampling unit was inundated and would have been dry without the eWater contribution (mAHD_no_eflow ≤ ground elevation).
+eWater and natural: the sampling unit was inundated, would have been inundated by natural flows alone (mAHD_no_eflow > ground elevation), and eWater also raised the water level.
+Natural only: the sampling unit was inundated with no measurable eWater contribution.
+
+Observations were aggregated to one value per sampling unit for each water year (1 July to 30 June) and quarter, because units were sampled on more than one date within some quarters. Quarters in which water was present on any sampling date were not classed as “no water”. Where a quarter contained more than one inundated category, the label was assigned as follows:
+
+If either “eWater and natural” occurred on a single date, or “eWater only” and “natural only” each occurred on different dates, the quarter was “eWater and natural”.
+Otherwise, “eWater only” took precedence if present, then “natural only”.
+“no water” was assigned only if no water was recorded on any date in the quarter.
+
+A binary indicator, IncludesCew, was set to true for quarters classed as “eWater only” or “eWater and natural”. Sampling unit-quarters in which no date had a recorded ground elevation were left as missing.
+
+```{r}
+#| label: veg-data
+#| echo: true
+#| message: false
+#| warning: false
+#| results: 'hide'
+
+### Read in full dataset:
+source("code/filepaths_mer2.R")
+source("code/filepaths_mer1.R")
+source("code/compile_vegTripGrouping.R")
+source("code/compile_inundationTable.R")
+source("code/functions.R")
+
+# Import vegetation site data:
+veg_data <- rio::import_list(file = paste0(veg_Y7_wd, "GOULB_VEG_ALL_2014-26_UoM_sent_11June2026.xlsx"))
+veg_all_years <- veg_data$`#ALL_DATA_2014-26`
+vegSamplingUnits <- rio::import(file = paste0(MER2_Y7_mdms, "GNT_Sites_updated_2026.xlsx"), sheet = "VegSamplingUnits")
+
+# Elevation series:
+hydrology_list <- readRDS("derived_datasets/hydrology_v23.rds")
+
+# Elevation series:
+veg_elevation <- data.frame(Date = hydrology_list$`McCoy's Bridge`$Time, 
+                            `McCoys Bridge` = hydrology_list$`McCoy's Bridge`$mAHDCorrected,
+                            `Loch Garry Gauge` = hydrology_list$`Loch Garry`$mAHDCorrected,
+                            `Darcys Track` = hydrology_list$`Murchison`$mAHDCorrected)
+# Fix colnames:
+colnames(veg_elevation) <- c("Date", "McCoys Bridge", "Loch Garry Gauge", "Darcy's Track")
+veg_elevation$Date <- as.Date(veg_elevation$Date, format = "%Y/%m/%d") # Convert date column to Date type
+
+# Elevation series:
+veg_m <- data.frame(Date = hydrology_list$`McCoy's Bridge`$Time, 
+                            `McCoys Bridge` = hydrology_list$`McCoy's Bridge`$`Corrected Level`,
+                            `Loch Garry Gauge` = hydrology_list$`Loch Garry`$`Corrected Level`,
+                            `Darcys Track` = hydrology_list$`Murchison`$`Corrected Level`)
+# Fix colnames:
+colnames(veg_m) <- c("Date", "McCoys Bridge", "Loch Garry Gauge", "Darcy's Track")
+veg_m$Date <- as.Date(veg_m$Date, format = "%Y/%m/%d") # Convert date column to Date type
+
+# Reshape to long format:
+veg_hydrology <- tidyr::pivot_longer(veg_elevation,
+                                     cols = c("McCoys Bridge", "Loch Garry Gauge", "Darcy's Track"),
+                                     names_to = "samplePointName",
+                                     values_to = "Elevation_mAHD")
+
+# Add one day to Darcy's Track to account for flow lag:
+veg_hydrology$Date[veg_hydrology$samplePointName == "Darcy's Track"] <- veg_hydrology$Date[veg_hydrology$samplePointName == "Darcy's Track"] + 1
+
+# Add water depth for each site:
+veg_hydrology$WaterDepth_m <- NA
+veg_hydrology$WaterDepth_m[veg_hydrology$samplePointName == "McCoys Bridge"] <- veg_m$`McCoys Bridge`[match(veg_hydrology$Date[veg_hydrology$samplePointName == "McCoys Bridge"], veg_m$Date)]
+veg_hydrology$WaterDepth_m[veg_hydrology$samplePointName == "Loch Garry Gauge"] <- veg_m$`Loch Garry Gauge`[match(veg_hydrology$Date[veg_hydrology$samplePointName == "Loch Garry Gauge"], veg_m$Date)]
+veg_hydrology$WaterDepth_m[veg_hydrology$samplePointName == "Darcy's Track"] <- veg_m$`Darcy's Track`[match(veg_hydrology$Date[veg_hydrology$samplePointName == "Darcy's Track"], veg_m$Date)]
+
+which(is.na(veg_hydrology$Elevation_mAHD)) # There are some NAs on the last few rows - remove for now, but investigate at some point.
+veg_hydrology <- veg_hydrology[!is.na(veg_hydrology$Elevation_mAHD), ]
+
+# Add zero gauge elevations:
+veg_hydrology$ZeroGauge_m <- NA
+veg_hydrology$ZeroGauge_m[veg_hydrology$samplePointName == "Darcy's Track"] <- 100.127 # From WMIS: Site ID 405204
+veg_hydrology$ZeroGauge_m[veg_hydrology$samplePointName == "Loch Garry Gauge"] <- 96.811 # From WMIS: Site ID 405276
+veg_hydrology$ZeroGauge_m[veg_hydrology$samplePointName == "McCoys Bridge"] <- 91.443 # From WMIS: Site ID 405232
+
+# Subset vegetation to current sampling period only:
+vegetation_Y5 <- rio::import_list(paste0(veg_Y5_wd, "GOULB_Groundlayer_Veg_Data_Summary_2014-24_UoM_km.xlsx"))
+veg_Y5_data <- vegetation_Y5$GroundlayerVegALL
+
+# Retrieve the most recent sample from veg_Y5_data:
+max_date <- max(as.Date(veg_Y5_data$sampleDate), na.rm = TRUE)
+
+# Subset veg_all_years to only include data after max_date:
+veg_updated <- veg_all_years[which(as.Date(veg_all_years$sampleDate) > max_date), ]
+
+# Identify duplicate samples (same samplePointName, sampleDate, sampleLocUnitID, EDITED_speciesName):
+dup_samples <- veg_updated[duplicated(veg_updated[, c("samplePointName", "sampleDate", "SampleLocUnitID", "SpeciesName")]) |
+                          duplicated(veg_updated[, c("samplePointName", "sampleDate", "SampleLocUnitID", "SpeciesName")], fromLast = TRUE), ]
+
+nrow(dup_samples) # 0 - no duplicates - good! (this is a change from previous years, where there were duplicates in the data)
+
+# Remove duplicate samples, keeping the most recent occurrence (i.e., highest ID number):
+# veg_updated <- veg_updated[!paste0(veg_updated$samplePointName, "_", as.character(veg_updated$sampleDate), "_", veg_updated$SampleLocUnitID, "_", veg_updated$EDITED_speciesName) %in%
+#                        paste0(dup_samples$samplePointName, "_", as.character(dup_samples$sampleDate), "_", dup_samples$SampleLocUnitID, "_", dup_samples$EDITED_speciesName) |
+#                        duplicated(veg_updated[, c("samplePointName", "sampleDate", "SampleLocUnitID", "EDITED_speciesName")], fromLast = TRUE) &
+#                        !duplicated(veg_updated[, c("samplePointName", "sampleDate", "SampleLocUnitID", "EDITED_speciesName")], fromLast = TRUE), ]
+# veg_updated$sampleDate <- as.Date(veg_updated$sampleDate, format = "%Y/%m/%d")
+
+# Add elevation data to veg_updated:
+veg_updated$Elevation_mAHD <- veg_hydrology$Elevation_mAHD[match(
+  paste0(veg_updated$samplePointName, as.character(veg_updated$sampleDate)),
+  paste0(veg_hydrology$samplePointName, as.character(as.Date(veg_hydrology$Date))))]
+
+# obsID seems to have dropped off this year - follow up with Kay Morris.
+# Add obsID to veg_updated:
+veg_updated$ID <- 1:nrow(veg_updated)
+
+### Prepare VegTripGrouping table:
+VegTripGrouping <- getVegTripGrouping(data = veg_updated)
+
+### Prepare VegCommunitySurvey table:
+VegCommunitySurvey <- inundationDurationTable(surveyData = veg_updated, elevationData = veg_hydrology)
+veg_community_data <- getVegCommunityCoverData(data = veg_updated)
+
+# Rename to match fields in MDMS:
+colnames(veg_community_data)[which(colnames(veg_community_data) == "Log")] <- "LogCover"
+colnames(veg_community_data)[which(colnames(veg_community_data) == "Leaf litter")] <- "LitterCover"
+colnames(veg_community_data)[which(colnames(veg_community_data) == "Bare ground")] <- "BareGroundCover"
+colnames(veg_community_data)[which(colnames(veg_community_data) == "Plant base")] <- "PlantBases"
+colnames(veg_community_data)[which(colnames(veg_community_data) == "Woody litter")] <- "DeadTreeCover"
+
+# Add log into LogCover and remove log:
+veg_community_data$log[which(is.na(veg_community_data$log))] <- 0 # Replace NAs in log with 0]
+veg_community_data$LogCover <- veg_community_data$LogCover + veg_community_data$log
+veg_community_data$log <- NULL
+
+# Merge onto VegCommunitySurvey:
+VegCommunitySurvey <- merge(VegCommunitySurvey, veg_community_data,
+                             by.x = c("sampleDate", "sampleUnitID"),
+                             by.y = c("sampleDate", "SampleLocUnitID"),
+                             all.x = TRUE)
+
+# Some duplicate sampleDate and sampleUnitID combinations - keep first occurrence only:
+VegCommunitySurvey <- VegCommunitySurvey[!duplicated(VegCommunitySurvey[, c("sampleDate", "sampleUnitID")]), ]
+
+# Fix up column names to match MDMS:
+colnames(VegCommunitySurvey)[which(colnames(VegCommunitySurvey) == "sampleUnitID")] <- "SamplingUnitID"
+colnames(VegCommunitySurvey)[which(colnames(VegCommunitySurvey) == "sampleDate")] <- "SampleDate"
+
+# Darcy's Track was not recorded well in the field, and the data is unreliable - add comment to this effect:
+# Set quality fields from Darcy's track from 2 to 5, as the data is of poor quality and unreliable:
+VegCommunitySurvey$QualityDurationDry[!is.na(VegCommunitySurvey$QualityDurationDry) & VegCommunitySurvey$samplePointName == "Darcy's Track"] <- 5
+VegCommunitySurvey$QualityDepth[!is.na(VegCommunitySurvey$QualityDepth) & VegCommunitySurvey$samplePointName == "Darcy's Track"] <- 5
+VegCommunitySurvey$Comment <- NA
+VegCommunitySurvey$Comment[VegCommunitySurvey$samplePointName == "Darcy's Track"] <- "Data from Darcy's Track is of poor quality and unreliable, due to difficulties recording data in the field at this site. Quality ratings for duration dry and depth have been set to 5 to reflect this."
+
+# Set NAs in VegCommunitySurvey to 0 for cover fields:
+VegCommunitySurvey$BareGroundCover[is.na(VegCommunitySurvey$BareGroundCover)] <- 0
+VegCommunitySurvey$LitterCover[is.na(VegCommunitySurvey$LitterCover)] <- 0
+VegCommunitySurvey$LogCover[is.na(VegCommunitySurvey$LogCover)] <- 0
+VegCommunitySurvey$PlantBases[is.na(VegCommunitySurvey$PlantBases)] <- 0
+VegCommunitySurvey$DeadTreeCover[is.na(VegCommunitySurvey$DeadTreeCover)] <- 0
+
+# Fixes to water depth and quality fields:
+VegCommunitySurvey$DurationDry[is.na(VegCommunitySurvey$surveyElevationRecorded)] <- NA # If survey elevation is not recorded, duration dry should be NA
+VegCommunitySurvey$QualityDurationDry[is.na(VegCommunitySurvey$surveyElevationRecorded)] <- NA # If survey elevation is not recorded, quality duration dry should be NA
+VegCommunitySurvey$WaterDepth[is.na(VegCommunitySurvey$surveyElevationRecorded)] <- NA # If survey elevation is not recorded, water depth should be NA
+VegCommunitySurvey$QualityDepth[is.na(VegCommunitySurvey$WaterDepth)] <- NA # If WaterDepth is not recorded, quality depth should be NA
+VegCommunitySurvey$QualityDurationDry <- VegCommunitySurvey$QualityDepth # If QualityDepth is recorded, QualityDurationDry should be the same value
+
+# Capital SoilMoisture records should be title case:
+VegCommunitySurvey$SoilMoisture[which(!is.na(VegCommunitySurvey$SoilMoisture))] <- paste0(toupper(substr(VegCommunitySurvey$SoilMoisture, 1, 1)), tolower(substring(VegCommunitySurvey$SoilMoisture, 2)))
+table(VegCommunitySurvey$SoilMoisture, useNA = "ifany") # Check for any remaining inconsistencies in SoilMoisture records
+# Stupid thing didn't work right:
+VegCommunitySurvey$SoilMoisture[which(VegCommunitySurvey$SoilMoisture == "NANA")] <- NA
+table(VegCommunitySurvey$SoilMoisture, useNA = "ifany") # Better
+# Check that all columns have the correct data type:
+str(VegCommunitySurvey)
+
+### Prepare VegSpeciesAbundance table:
+VegSpeciesAbundance <- getVegSpeciesAbundanceData(data = veg_updated)
+
+# Fix up column names to match MDMS:
+colnames(VegSpeciesAbundance)[which(colnames(VegSpeciesAbundance) == "SampleLocUnitID")] <- "SamplingUnitID"
+colnames(VegSpeciesAbundance)[which(colnames(VegSpeciesAbundance) == "sampleDate")] <- "SampleDate"
+colnames(VegSpeciesAbundance)[which(colnames(VegSpeciesAbundance) == "SpeciesName")] <- "ScientificName"
+
+# Identify SamplingUnitID and SampleDate combinations in VegSpeciesAbundance that are not in VegCommunitySurvey:
+missing_veg_units <- VegSpeciesAbundance[which(!paste0(VegSpeciesAbundance$SamplingUnitID, "_", as.character(VegSpeciesAbundance$SampleDate)) %in%
+                                                  paste0(VegCommunitySurvey$SamplingUnitID, "_", as.character(VegCommunitySurvey$SampleDate))), ] # 0!
+
+# Check species against PlantSpeciesList:
+PlantSpeciesList <- rio::import(file = paste0(MER2_Y7_mdms, "templates/GNT_Vegetation_template.xlsx"), sheet = "VegSpeciesList")
+
+table(VegSpeciesAbundance$ScientificName[which(!VegSpeciesAbundance$ScientificName %in% PlantSpeciesList$ScientificName)])
+# [1] "Erigeron bonariense" (6), "Epilobium billardierianum" (1), "Setaria pumila" (2), "Poaceae sp." (1)
+
+# Add comments:
+VegSpeciesAbundance$Comment <- NA
+VegSpeciesAbundance$Comment[which(!VegSpeciesAbundance$ScientificName %in% PlantSpeciesList$ScientificName)] <- "Scientific name not found in PlantSpeciesList - fixed to closest match in list."
+# Specific comment for "Setaria pumila":
+VegSpeciesAbundance$Comment[VegSpeciesAbundance$ScientificName == "Setaria pumila"] <- "Listed as 'Setaria pumila' in the original data, but not found in PlantSpeciesList. Fixed to 'Poaceae' to match closest species in PlantSpeciesList."
+
+# Fixing to closest matches in list:
+VegSpeciesAbundance$ScientificName[VegSpeciesAbundance$ScientificName == "Erigeron bonariense"] <- "Erigeron bonariensis"
+VegSpeciesAbundance$ScientificName[VegSpeciesAbundance$ScientificName == "Epilobium billardierianum"] <- "Epilobium billardiereanum"
+VegSpeciesAbundance$ScientificName[VegSpeciesAbundance$ScientificName == "Setaria pumila"] <- "Poaceae" # Must add to plant species list!
+VegSpeciesAbundance$ScientificName[VegSpeciesAbundance$ScientificName == "Poaceae sp."] <- "Poaceae"
+
+# Other sanity checks:
+# All species cover should be greater than 0:
+VegSpeciesAbundance[which(VegSpeciesAbundance$PercentCover <= 0),] # 4 - not good!
+# Remove for now, can add back later:
+# VegSpeciesAbundance <- VegSpeciesAbundance[which(VegSpeciesAbundance$PercentCover > 0),]
+# Species in the list are more likely to have been encountered than not - likely a data entry error. Change to 5 and leave comment:
+VegSpeciesAbundance$Comment[which(VegSpeciesAbundance$PercentCover <= 0)] <- "PercentCover was recorded as 0 in the original data, but this is likely a data entry error. Changed to 5 to reflect likely presence of species at low abundance."
+VegSpeciesAbundance$PercentCover[which(VegSpeciesAbundance$PercentCover <= 0)] <- 5
+
+# Those labelled "NO PLANTS" must equal 0:
+VegSpeciesAbundance$PercentCover[VegSpeciesAbundance$ScientificName == "NO PLANTS"] <- 0
+
+# Survey efforts with no vegetation abundance records
+
+nrow(VegCommunitySurvey[which(!paste0(VegCommunitySurvey$SamplingUnitID, "_", as.character(VegCommunitySurvey$SampleDate)) %in%
+                          paste0(VegSpeciesAbundance$SamplingUnitID, "_", as.character(VegSpeciesAbundance$SampleDate))), ]) # 59 - not good!
+
+veg_community_survey_no_abundance <- VegCommunitySurvey[which(!paste0(VegCommunitySurvey$SamplingUnitID, "_", as.character(VegCommunitySurvey$SampleDate)) %in%
+                          paste0(VegSpeciesAbundance$SamplingUnitID, "_", as.character(VegSpeciesAbundance$SampleDate))), ]
+
+# Add rows in VegSpeciesAbundance for these missing survey efforts, with ScientificName = "NO PLANTS" and PercentCover = 0:
+for (i in 1:nrow(veg_community_survey_no_abundance)){
+  VegSpeciesAbundance <- rbind(VegSpeciesAbundance, data.frame(SamplingUnitID = veg_community_survey_no_abundance$SamplingUnitID[i],
+                                                               SampleDate = veg_community_survey_no_abundance$SampleDate[i],
+                                                               Stratum = "Groundlayer",
+                                                               ScientificName = "NO PLANTS",
+                                                               PercentCover = 0,
+                                                               Comment = "No vegetation abundance records for this survey effort. Added 'NO PLANTS' record with PercentCover = 0."))
+}
+
+
+VegSpeciesAbundance[which(!paste0(VegSpeciesAbundance$SamplingUnitID, "_", as.character(VegSpeciesAbundance$SampleDate)) %in%
+                          paste0(VegCommunitySurvey$SamplingUnitID, "_", as.character(VegCommunitySurvey$SampleDate))), ] # 0 - good!
+
+### VegInundationHistory
+
+# Needs SampleDate to determine quarterly inundation (if > 0, then yes)
+# Needs e-flow series to determine if eWater was delivered to the site.
+# 
+
+# Elevation series:
+veg_eflow <- data.frame(Date = hydrology_list$`McCoy's Bridge`$Time, 
+                            `McCoys Bridge_eflow` = hydrology_list$`McCoy's Bridge`$Eflow,
+                            `Loch Garry Gauge_eflow` = hydrology_list$`Loch Garry`$Eflow,
+                            `Darcys Track_eflow` = hydrology_list$`Murchison`$Eflow)
+
+veg_mAHD_no_eflow <- data.frame(Date = hydrology_list$`McCoy's Bridge`$Time, 
+                            `McCoys Bridge_noeflow` = hydrology_list$`McCoy's Bridge`$`level (m AHD) without Eflow`,
+                            `Loch Garry Gauge_noeflow` = hydrology_list$`Loch Garry`$`level (m AHD) without Eflow`,
+                            `Darcys Track_noeflow` = hydrology_list$`Murchison`$`level (m AHD) without Eflow`)
+
+veg_inundation_allobs <- VegCommunitySurvey[, c("SamplingUnitID", "SampleDate", "surveyElevationRecorded", "Elevation_mAHD", "Inundated")]
+veg_inundation_allobs$mAHD_no_eflow <- NA
+veg_inundation_allobs$Eflow <- NA
+for (i in 1:nrow(veg_inundation_allobs)){
+  if (substr(veg_inundation_allobs$SamplingUnitID[i],1,2) == "MB"){
+    veg_inundation_allobs$mAHD_no_eflow[i] <- veg_mAHD_no_eflow$McCoys.Bridge_noeflow[match(veg_inundation_allobs$SampleDate[i], veg_mAHD_no_eflow$Date)]
+    veg_inundation_allobs$Eflow[i] <- veg_eflow$McCoys.Bridge_eflow[match(veg_inundation_allobs$SampleDate[i], veg_eflow$Date)]
+  } else if (substr(veg_inundation_allobs$SamplingUnitID[i],1,2) == "LG"){
+    veg_inundation_allobs$mAHD_no_eflow[i] <- veg_mAHD_no_eflow$Loch.Garry.Gauge_noeflow[match(veg_inundation_allobs$SampleDate[i], veg_mAHD_no_eflow$Date)]
+    veg_inundation_allobs$Eflow[i] <- veg_eflow$Loch.Garry.Gauge_eflow[match(veg_inundation_allobs$SampleDate[i], veg_eflow$Date)]
+  } else if (substr(veg_inundation_allobs$SamplingUnitID[i],1,2) == "DT"){
+    veg_inundation_allobs$mAHD_no_eflow[i] <- veg_mAHD_no_eflow$Darcys.Track_noeflow[match(veg_inundation_allobs$SampleDate[i], veg_mAHD_no_eflow$Date)]
+    veg_inundation_allobs$Eflow[i] <- veg_eflow$Darcys.Track_eflow[match(veg_inundation_allobs$SampleDate[i], veg_eflow$Date)]
+  }
+}
+
+veg_inundation_allobs$Quarter <- quarters(veg_inundation_allobs$SampleDate)
+class(veg_inundation_allobs$mAHD_no_eflow) <- "numeric"
+
+# If a site has eWater only, the M_AHD_no_eflow will be lower than the surveyElevationRecorded, and the site will be inundated. If a site has natural water, the Eflow value witll be 0, and the site will be inundated.
+
+library(dplyr)
+library(readr)
+
+TOL <- 0  # minimum uplift (m) of Elevation_mAHD over mAHD_no_eflow to count as an eWater contribution
+df <- veg_inundation_allobs
+
+# --- Row-level classification (one row = one unit on one date)
+df <- df |>
+  mutate(
+    SampleDate = as.Date(SampleDate),
+
+    # Water year: 1 Jul - 30 Jun, labelled e.g. "2024-25"
+    wy_start  = as.integer(format(SampleDate, "%Y")) - (as.integer(format(SampleDate, "%m")) < 7),
+    WaterYear = sprintf("%d-%02d", wy_start, (wy_start + 1) %% 100),
+
+    known   = !is.na(surveyElevationRecorded),
+    wet     = Elevation_mAHD > surveyElevationRecorded,   # water present at the sample elevation
+    wet_nat = mAHD_no_eflow  > surveyElevationRecorded,   # would be wet without environmental water
+    eW      = Eflow > 0 & (Elevation_mAHD - mAHD_no_eflow) > TOL,  # eWater actually raised the level
+
+    RowInundation = case_when(
+      !known           ~ NA_character_,       # no survey elevation: cannot classify
+      !wet             ~ "no water",
+      eW & wet_nat     ~ "eWater and natural",
+      eW & !wet_nat    ~ "eWater only",
+      TRUE             ~ "natural only"       # wet, but no eWater uplift
+    )
+  )
+
+# --- Aggregate across dates within SamplingUnitID x WaterYear x Quarter
+agg_inundation <- function(x) {
+  x <- x[!is.na(x)]
+  if (length(x) == 0) return(NA_character_)
+  e <- "eWater only" %in% x
+  n <- "natural only" %in% x
+  if ("eWater and natural" %in% x || (e && n)) "eWater and natural"
+  else if (e) "eWater only"
+  else if (n) "natural only"
+  else "no water"
+}
+
+VegInundationHistory <- df |>
+  group_by(SamplingUnitID, WaterYear, Quarter) |>
+  summarise(Inundation = agg_inundation(RowInundation), .groups = "drop") |>
+  mutate(
+    IncludesCew = ifelse(is.na(Inundation), "N",
+                         Inundation %in% c("eWater only", "eWater and natural"))
+  )
+
+VegInundationHistory$IncludesCew <- ifelse(VegInundationHistory$IncludesCew == TRUE, "Y", "N")
+
+# Sanity checks:
+table(VegInundationHistory$Inundation, useNA = "ifany")   # no water 798, natural only 263, eWater and natural 44, eWater only 32, NA 50
+nrow(VegInundationHistory)                                # 1187
+
+# Remove NAs:
+VegInundationHistory <- VegInundationHistory[!is.na(VegInundationHistory$Inundation), ]
+
+# No overstorey data past 2017, remove column:
+VegCommunitySurvey <- VegCommunitySurvey[, !colnames(VegCommunitySurvey) %in% c("CanopyCover")]
+
+### Write to excel for upload to MDMS:
+# Using writexl package, as WriteXLS is not working on my computer (and I don't have admin rights to install Perl to fix it).
+writexl::write_xlsx(list(VegTripGrouping = VegTripGrouping,
+                    VegCommunitySurvey = VegCommunitySurvey,
+                    VegSpeciesAbundance = VegSpeciesAbundance,
+                    VegInundationHistory = VegInundationHistory),
+               path = paste0(MER2_Y7_mdms, "GRANT_Vegetation_2026.xlsx"))
+
+# WriteXLS::WriteXLS(c("VegTripGrouping", "VegCommunitySurvey", "VegSpeciesAbundance", "VegInundationHistory"),
+#                   ExcelFileName = paste0(MER2_Y7_mdms, "GRANT_Vegetation_2026.xlsx"),
+#                   SheetNames = c("VegTripGrouping", "VegCommunitySurvey", "VegSpeciesAbundance", "VegInundationHistory"),
+#                   row.names = FALSE)
+
+
+### Post MDMS error handling:
+
+# Extract TransectID from SamplingUnitID for VegCommunitySurvey:
+# 
+for (i in 1:nrow(VegCommunitySurvey)){
+  VegCommunitySurvey$SiteTransectID[i] <- paste0(strsplit(VegCommunitySurvey$SamplingUnitID[i], "_")[[1]][1], 
+                                                 "_", 
+                                                 strsplit(VegCommunitySurvey$SamplingUnitID[i], "_")[[1]][2], 
+                                                 "_", 
+                                                 strsplit(VegCommunitySurvey$SamplingUnitID[i], "_")[[1]][3])
+}
+
+
+# Checking McCoy's Bridge: 2026-01-13 Right_T10, 2026-04-29 Left_T6:
+VegCommunitySurvey[as.character(VegCommunitySurvey$SampleDate) == "2026-01-13" & VegCommunitySurvey$SiteTransectID == "MB_Right_T10",]
+
+# Checking rows where the ground cover total exceeds 100:
+VegCommunitySurvey_ge100 <- VegCommunitySurvey[which((VegCommunitySurvey$BareGroundCover + VegCommunitySurvey$LitterCover + VegCommunitySurvey$LogCover + VegCommunitySurvey$PlantBases + VegCommunitySurvey$DeadTreeCover) > 100),]
+
+VegCommunitySurvey_ge100$total <- VegCommunitySurvey_ge100$BareGroundCover + VegCommunitySurvey_ge100$LitterCover + VegCommunitySurvey_ge100$LogCover + VegCommunitySurvey_ge100$PlantBases + VegCommunitySurvey_ge100$DeadTreeCover
+
+write.csv(VegCommunitySurvey_ge100, file = paste0(MER2_Y7_mdms, "VegCommunitySurvey_GroundCoverTotal_gt100.csv"), row.names = FALSE)
+
+VegCommunitySurvey_missingSoilMoisture <- VegCommunitySurvey[which(is.na(VegCommunitySurvey$SoilMoisture)),]
+veg_new <- veg_all_years[which(as.Date(veg_all_years$sampleDate) > min(as.Date(VegCommunitySurvey$SampleDate))),]
+veg_new[which(veg_new$SampleLocUnitID %in% VegCommunitySurvey$SiteTransectID[is.na(VegCommunitySurvey$SoilMoisture)])]
+
+```
+
+Vegetation uploaded successfully!
+
+## 6. Bank condition data preparation
+
+## 7. Metabolism and Water Quality data preparation
+
+The following code chunk outlines the steps taken to prepare the metabolism data for upload to the MDMS. There are two tables associated with the metabolism datasets in the MDMS:
+
+### 7.1. OxygenLogger
+
+The OxygenLogger table contains observations for field measurements of dissolved oxygen, and associated environmental measurements. There are seven **fields** that should be populated (required [**underlined**]{.underline}):
+
+-   [**SamplePointName**$\dagger$]{.underline}: Unique identifier for each vegetation sample
+-   [**LoggedDateTime**$\dagger$]{.underline}: Date: Between 01-Jul-2014 and 01-Jul-2030
+-   **DissolvedOxygen**: Number: 0 or greater (mg/L)
+-   **WaterTemperature**: Number: 0 or greater (°C)
+-   
+-   
+-   **Comment**: Text (any)
+
+Fields denoted by $\dagger$ must contain a unique combination of values for each record.
+
+### 7.2. WaterQuality
+
+The WaterQuality table contains observations for spot measurements of water quality parameters, such as gross primary production (GPP), ecosystem respiration (ER), and associated environmental measurements. There are 14 **fields** that should be populated (required [**underlined**]{.underline}):
+
+-   [**SamplePointName**$\dagger$]{.underline}: Unique identifier for each vegetation sample
+-   [**LoggedDateTime**$\dagger$]{.underline}: Date: Between 01-Jul-2014 and 01-Jul-2030
+-   **Discharge**: Number: 0 or greater (ML/day)
+-   **GPPvol**: Number: 0 or greater (g O2/m2/day)
+-   **RespVol**: Number: 0 or greater (g O2/m2/day)
+-   **Velocity**: Number: 0 or greater (m/s); Mean water velocity
+-   **Chlorophyll a**: Number: 0 or greater (ug/L)
+-   **totN**: Number: 0 or greater (mg/L); Total nitrogen
+-   **NirateNitrite**: Number: 0 or greater (mg/L); Nitrate + nitrite
+-   **Ammonium**: Number: 0 or greater (mg/L); Ammonium
+-   **totP**: Number: 0 or greater (mg/L); Total phosphorus
+-   **FRP**: Number: 0 or greater (mg/L); Filterable reactive phosphorus
+-   **DOC**: Number: 0 or greater (mg/L); Dissolved organic carbon
+-   **Comment**: Text (any)
+
+Fields denoted by $\dagger$ must contain a unique combination of values for each record.
+
+### 7.4. BASE results 
+
+
+
+### 7.5. Preparing metabolism datasets for MDMS upload
+
+As both tables will use data from the same supplied datasets, the code chunk below prepares both tables for upload to the MDMS as a single table, then split into the two separate tables for upload.
+
+```{r}
+#| label: metabolism-data
+#| echo: true
+#| message: false
+#| warning: false
+#| results: 'hide'
+
+### Read in full dataset:
+source("code/filepaths_mer2.R")
+source("code/filepaths_mer1.R")
+
+# Read in samplepoints table for reference
+GNT_sites <- rio::import(file = paste0(MER2_Y7_mdms, "GNT_Sites_updated_2026.xlsx"), sheet = "SamplePoints")
+
+# Read in all metabolism tables:
+GNT_BASE_results_y6 <- rio::import_list(file = paste0(mbol_Y6_wd, "BASE_results all sites Year 1 for UoM.xlsx"))
+GNT_BASE_results_y7 <- rio::import_list(file = paste0(mbol_Y7_wd, "BASE_results all sites 010525 to 010526.xlsx"))
+
+# Keep only columns shared between all the metabolism datasets (y6 only):
+for (i in 1:length(GNT_BASE_results_y6)){
+  GNT_BASE_results_y6[[i]] <- GNT_BASE_results_y6[[i]][,1:49]
+}
+
+GNT_BASE_results_y7_all <- GNT_BASE_results_y7$BASE_results_ALL
+
+# Accept column names common to both datasets (should be 49):
+GNT_BASE_results_y7_all <- GNT_BASE_results_y7_all[,colnames(GNT_BASE_results_y7_all) %in% colnames(GNT_BASE_results_y6[[1]])]
+
+# Combine metabolism data from all sites into a single table:
+metabolism_data_y6 <- do.call(rbind, GNT_BASE_results_y6)
+metabolism_data <- rbind(metabolism_data_y6, GNT_BASE_results_y7_all)
+
+# Get site info from File, up to the first space then six digit number:
+metabolism_data$SamplePointName <- gsub("^(.*?)\\s\\d{6}.*", "\\1", metabolism_data$File)
+
+# Fix names to match GNT_SamplePoints:
+unique(metabolism_data$SamplePointName)
+# [1] "Broken Creek at Rices"       "Broken River at Gowangardie" "BrokenCkRice"               
+# [4] "BrokenRGowangardie"          "McCoys"                      "Murchison"                  
+# [7] "BrokenCk at Rices"  
+
+metabolism_data$SamplePointName[metabolism_data$SamplePointName == "Broken Creek at Rices"] <- "Rices Weir"
+metabolism_data$SamplePointName[metabolism_data$SamplePointName == "BrokenCkRice"] <- "Rices Weir"
+metabolism_data$SamplePointName[metabolism_data$SamplePointName == "Broken River at Gowangardie"] <- "Gowangardie"
+metabolism_data$SamplePointName[metabolism_data$SamplePointName == "BrokenRGowangardie"] <- "Gowangardie"
+metabolism_data$SamplePointName[metabolism_data$SamplePointName == "McCoys"] <- "McCoys Bridge"
+metabolism_data$SamplePointName[metabolism_data$SamplePointName == "Murchison"] <- "Murchison"
+metabolism_data$SamplePointName[metabolism_data$SamplePointName == "BrokenCk at Rices"] <- "Rices Weir"
+
+# Subset only the columns for upload:
+metabolism_data_subset <- metabolism_data[, c("SamplePointName", "Date", # Shared between both tables
+                                              "totDailyLight", "aveDailyTemp", # OxygenLogger table only
+                                              "GPP.mean", "ER.mean")] # WaterQuality table only
+
+# Fix date:
+metabolism_data_subset$Date <- as.Date(metabolism_data_subset$Date, format = "%Y-%m-%d")
+
+# Convert totDailyLight from arbitrary units to W/m2:
+metabolism_data_subset$light_Wm2 <- metabolism_data_subset$totDailyLight / 13.5
+# range(metabolism_data_subset$light_Wm2) #   470.8333 30907.5556
+
+# Convert totDailyLight from arbitrary units to umol/m2/day:
+metabolism_data_subset$light_umol_m2_day <- metabolism_data_subset$totDailyLight * 0.3385
+# range(metabolism_data_subset$light_umol_m2_day) #   2151.591 141239.802
+# Convert umol/m2/day to umol/m2/15min interval:
+metabolism_data_subset$light_umol_m2_15min <- metabolism_data_subset$light_umol_m2_day / 96
+
+# Convert to PAR (umol/m2/s) by dividing by 900 (15min = 900s):
+# metabolism_data_subset$light_umol_m2_s <- metabolism_data_subset$light_umol_m2_day
+
+# Generate DissolvedOxygen table:
+DissolvedOxygen <- data.frame(
+  SamplePointName = metabolism_data_subset$SamplePointName,
+  LoggedDateTime = metabolism_data_subset$Date,
+  light = NA,
+  temperature = metabolism_data_subset$aveDailyTemp,
+  DissolvedOxygen = NA, # No data available for this field
+  AtmosPressure = NA, # No data available for this field
+  Comment = "Dissolved oxygen and atmospheric pressure data not available for this dataset - refer to WMIS gauge data. Light reported in umol/m2 per 15min interval calculated from total daily light (W/m2)."
+)
+
+# Generate WaterQuality table:
+WaterQuality <- data.frame(
+  SamplePointName = metabolism_data_subset$SamplePointName,
+  SampleDate = metabolism_data_subset$Date,
+  Discharge = NA, # Flow taken from WMIS gauges for each site
+  GPPvol = metabolism_data_subset$GPP.mean,
+  RespVol = metabolism_data_subset$ER.mean,
+  Velocity = NA, # No data available for this field
+  Chlorophyll_a = NA, # No data available for this field
+  totN = NA, # No data available for this field
+  NitrateNitrite = NA, # No data available for this field
+  Ammonium = NA, # No data available for this field
+  totP = NA, # No data available for this field
+  FRP = NA, # No data available for this field
+  DOC = NA, # No data available for this field
+  Comment = "Gross primary production (GPP) and ecosystem respiration (ER) data from BASE_results all sites Year 1 for UoM.xlsx. All other water quality parameters should be accessed through WMIS gauge data."
+)
+
+### BASE results - added 2026
+
+# Check that all `Acceptable Fit` values are either "Yes" or "No":
+all(metabolism_data$`Acceptable Fit` %in% c("Yes", "No")) # TRUE - good!)
+
+metabolism_data$meetsUseCriteria <- ifelse(metabolism_data$`Acceptable Fit` == "Yes", "Y", "N")
+
+BASEmodel <- metabolism_data[, c("SamplePointName", "Date", "GPP.mean", "GPP.sd", "ER.mean", "ER.sd", "K.mean", "K.sd", "R2", "aveDailyTemp", "totDailyLight", "meetsUseCriteria")]
+
+colnames(BASEmodel) <- c("SamplePointName", "SampleDate", "GPP", "GPPSD", "ER", "ERSD", "K", "KSD", "r2", "aveDailyTemp", "totDailyLight", "meetsUseCriteria")
+
+BASEmodel$Comment = "GPP, ER and K based on posterior mean - medians are also available, but not reported."
+
+# Remove NAs in R2 from BASEmodel:
+class(BASEmodel$r2) <- "numeric"
+BASEmodel <- BASEmodel[!is.na(BASEmodel$r2), ]
+
+# Check for duplicates in SamplePointName and SampleDate:
+BASEmodel[which(duplicated(BASEmodel[, c("SamplePointName", "SampleDate")])),] # 0 - good!)
+
+nrow(BASEmodel) # 3433
+BASEmodel <- unique(BASEmodel)
+nrow(BASEmodel) # 3432 - good!
+
+# Write to excel file:
+# WriteXLS::WriteXLS(c("BASEmodel","DissolvedOxygen", "WaterQuality"),
+#                   ExcelFileName = paste0(MER2_Y7_mdms, "GRANT_Metabolism_2026.xlsx"),
+#                   SheetNames = c("BASEmodel","OxygenLogger", "WaterQuality"),
+#                   row.names = FALSE)
+
+# BASEmodel only:
+WriteXLS::WriteXLS(c("BASEmodel"),
+                  ExcelFileName = paste0(MER2_Y7_mdms, "GRANT_Metabolism_2026.xlsx"),
+                  SheetNames = c("BASEmodel"),
+                  row.names = FALSE)
+
+```
+
+### 7.6. Supplementary - Light units for MDMS standard
+
+The current MDMS standard for light data does not specify units for light data. Previous LTIM data standards have indicated that light data should be reported in arbitrary logger units, so this is likely to be consistent with previous years' datasets. 
+
+## 8. Invertebrates data preparation
+
+The invertebrates data standard requires some revision before upload to the MDMS, so this section reflects the development of the standard and data organisation. The code chunk below outlines the steps taken to prepare the invertebrates data for upload to the MDMS.
+
+I propose that we upload the invertebrates data to the MDMS as two separate tables - one for the invertebrate survey effort, and one for the invertebrate counts. This is consistent with how the fish and larval fish data are organised in the MDMS, and allows for more flexibility in how the data are used and analysed in the future. There are two tables associated with the invertebrates datasets in the MDMS:
+
+## 9. References

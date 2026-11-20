@@ -27,12 +27,12 @@ inundationDurationTable <- function(surveyData, elevationData,
                                     surveySamplePointName = "samplePointName",
                                     surveySampleDate = "sampleDate",
                                     surveyElevation_mAHD = "Elevation_mAHD",
-                                    surveyElevationRecorded = "Elevation_lookup",
+                                    surveyElevationRecorded = "Elevation",
                                     
                                     ## Elevation data arguments:
                                     elevationSamplePointName = "samplePointName",
                                     elevationElevation_mAHD = "Elevation_mAHD",
-                                    elevationSampleDate = "sampleDate"
+                                    elevationSampleDate = "Date"
                                     ){
 
   # Initialize dataframe to store results:
@@ -147,9 +147,10 @@ inundationDurationTable <- function(surveyData, elevationData,
 getVegCommunityCoverData <- function(data,
                                      sampleDate = "sampleDate", 
                                      stratum_col = "Stratum", 
-                                     stratum_group = "EDITED_speciesName", 
+                                     stratum_group = "SpeciesName", 
                                      SoilCover = "Soil Cover", 
                                      SoilMoisture = "Moisture",
+                                     CanopyCover = "Overstorey",
                                      cover = "PercentCover", 
                                      SampleUnitID = "SampleLocUnitID"){
   
@@ -159,12 +160,30 @@ getVegCommunityCoverData <- function(data,
                                        names_from = stratum_group,
                                        values_from = cover,
                                        values_fill = NA)
+  
+  # Subset data for overstorey stratum:
+  veg_canopy_data <- data[data[[stratum_col]] == CanopyCover, c(sampleDate, SampleUnitID, stratum_group, cover)]
+  veg_canopy_data <- tidyr::pivot_wider(veg_canopy_data,
+                                       names_from = stratum_group,
+                                       values_from = cover,
+                                       values_fill = NA)
+
+  # Collapse overstorey data into a single column (CanopyCover) by summing across all species:
+  veg_canopy_data$CanopyCover <- rowSums(veg_canopy_data[, !(colnames(veg_canopy_data) %in% c(SampleUnitID, sampleDate))], na.rm = TRUE)
+  veg_canopy_data <- veg_canopy_data[, c(SampleUnitID, sampleDate, "CanopyCover")]
+  colnames(veg_canopy_data) <- c(SampleUnitID, sampleDate, "CanopyCover")
+  
   # Prepare soil moisture column
   veg_soil_moisture <- data[data[[stratum_col]] == SoilMoisture, c(SampleUnitID, sampleDate, stratum_group)]
   colnames(veg_soil_moisture) <- c(SampleUnitID, sampleDate, "SoilMoisture")
   
   # Merge soil moisture data into veg cover data
   veg_cover_data <- merge(veg_cover_data, veg_soil_moisture, 
+                          by = c(SampleUnitID, sampleDate), 
+                          all.x = TRUE)
+  
+  # Merge canopy cover data into veg cover data
+  veg_cover_data <- merge(veg_cover_data, veg_canopy_data, 
                           by = c(SampleUnitID, sampleDate), 
                           all.x = TRUE)
   
@@ -177,7 +196,7 @@ getVegSpeciesAbundanceData <- function(data,
                                        sampleDate = "sampleDate", 
                                        stratum = "Stratum",
                                        target_stratum = "Groundlayer",
-                                       speciesName = "EDITED_speciesName", 
+                                       speciesName = "SpeciesName", 
                                        abundance = "PercentCover", 
                                        SampleUnitID = "SampleLocUnitID"){
   

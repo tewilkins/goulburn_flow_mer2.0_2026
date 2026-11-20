@@ -135,7 +135,8 @@ The following code chunk draws the most recent archived version of the larvae da
 The 2024 report included spawning data from (in order downstream) Yambuna, McCoy's Bridge, Loch Garry and Pyke Road/ Darcy's Track. The 2025 fish larvae dataset includes only Yambuna and McCoy's Bridge.
 
 -   Yambuna and McCoy's share the same temperature and flow.
--   Cable Hole uses Goulburn Weir gauge (405253) for flow.
+-   Cable Hole and Moss Road use the Murchison gauge for flow.
+-   Darcy's Track and Pyke Road are the same site, according to the MDMS.
 
 ```{r}
 #| label: fish_spawning_assembly
@@ -153,20 +154,29 @@ source("code/filepaths_mer2.R")
 
 # --- Check 2025 data:
 larvae_Y6_spawn <- rio::import(file = paste0(larvae_Y6_wd, "2025ARI_MER_larval_data_V2.xlsx"))
-# larvae_Y7_spawn <- rio::import(file = paste0(larvae_Y7_wd, "2026ARI_MER_larval_data_V2.csv"))
+larvae_Y7_spawn <- rio::import(file = paste0(larvae_Y7_wd, "2026ARI_MER_larval_data_V2_amended.csv"))
 
-# The 2025 dataset contains no observations for Golden perch (Macquaria ambigua).
-# nrow(larvae_Y6_spawn[larvae_Y6_spawn$speciesName == "Macquaria ambigua",]) # Filter for Golden perch (0 rows)
+# Coerce Y6 and Y7 to the same date format:
+larvae_Y6_spawn$SampleDate <- as.Date(larvae_Y6_spawn$SampleDate, format = "%Y-%m-%d")
+larvae_Y7_spawn$SampleDate <- as.Date(larvae_Y7_spawn$SampleDate, format = "%d/%m/%Y")
+
+# Goulburn in Y7 refers to Yambuna:
+larvae_Y7_spawn$SamplePoint[larvae_Y7_spawn$SamplePoint == "Goulburn"] <- "Yambuna"
+
+larvae_spawn <- rbind(larvae_Y6_spawn, larvae_Y7_spawn)
+
+# The 2025 and 2026 datasets contain no observations for Golden perch (Macquaria ambigua).
+nrow(larvae_spawn[larvae_spawn$speciesName == "Macquaria ambigua",]) # Filter for Golden perch (0 rows)
 
 # Counts can be set to 0:
-larvae_Y6_spawn$Larvae <- 0 # Set larvae count to 0
+larvae_spawn$Larvae <- 0 # Set larvae count to 0
 
 # Yambuna uses the same temperature and flow as McCoy's Bridge, so we can use the same values.
-temp_table <- unique(larvae_Y6_spawn[, c("SamplePoint", "SampleDate", "Temperature")])
-larvae_Y6_spawn$Temperature[larvae_Y6_spawn$SamplePoint == "Yambuna"] <- temp_table$Temperature[match(larvae_Y6_spawn$SampleDate[larvae_Y6_spawn$SamplePoint == "Yambuna"], temp_table$SampleDate)]
+temp_table <- unique(larvae_spawn[, c("SamplePoint", "SampleDate", "Temperature")])
+larvae_spawn$Temperature[larvae_spawn$SamplePoint == "Yambuna"] <- temp_table$Temperature[match(larvae_spawn$SampleDate[larvae_spawn$SamplePoint == "Yambuna"], temp_table$SampleDate)]
 
 # Check net flow in 2025 data:
-range(larvae_Y6_spawn$VolumeFiltered, na.rm = TRUE) # 0.67 to 17381.47
+range(larvae_spawn$VolumeFiltered, na.rm = TRUE) # 0.005273832 to 17381.47
 
 # Load past datasets:
 larvae_Y5_spawn <- rio::import(file = paste0(larvae_Y5_wd, "2023 larval data - Angus.xlsx"))
@@ -183,19 +193,19 @@ larvae_Y3_spawn <- larvae_Y3_spawn[,1:13] # drop NA columns
 names(larvae_Y3_spawn) # "Site", "Date", "Year", "Site_Code", "Vol_Net", "Net", "Temp", "Original_Larvae", "Larvae", "Q_ML_d", "Q_m3_s", "Vel", "Comments"
 names(larvae_Y4_spawn) # "Site", "Date", "Discharge through net (m3)", "Net #", "Water temperature (°C)", "number of golden perch eggs/larvae", "Comments" 
 names(larvae_Y5_spawn) # "Site", "Date", "Discharge through net (m3)", "Net #", "Water temperature (°C)", "number of golden perch eggs/larvae", "Comments"
-names(larvae_Y6_spawn) # "SamplePoint", "SampleDate", "startDateTime", "endDateTime", "evaluationCode", "tripNumber", "totalTripSamples", "sampleNo", "pooled", "speciesName", "count", "VolumeFiltered", "qualityVolumeFiltered", "SampleType", "Temperature", "comment", "Larvae"
+names(larvae_spawn) # "SamplePoint", "SampleDate", "startDateTime", "endDateTime", "evaluationCode", "tripNumber", "totalTripSamples", "sampleNo", "pooled", "speciesName", "count", "VolumeFiltered", "qualityVolumeFiltered", "SampleType", "Temperature", "comment", "Larvae"
 
 # names(larvae_Y5_spawn) %in% names(larvae_Y4_spawn) # They have the same names
 # names(larvae_Y3_spawn)[names(larvae_Y3_spawn) %in% names(larvae_Y5_spawn)] # "Site", "Date", "Comments" in common
 # names(larvae_Y3_spawn)[!names(larvae_Y3_spawn) %in% names(larvae_Y5_spawn)] # "Year", "Site_Code", "Vol_Net", "Net", "Temp", "Original_Larvae", "Larvae", "Q_ML_d", "Q_m3_s", "Vel"
 
 # Fix column names in Y6 dataset:
-names(larvae_Y6_spawn)[names(larvae_Y6_spawn) == "SamplePoint"] <- "Site"
-names(larvae_Y6_spawn)[names(larvae_Y6_spawn) == "SampleDate"] <- "Date"
-names(larvae_Y6_spawn)[names(larvae_Y6_spawn) == "VolumeFiltered"] <- "Vol_Net"
-names(larvae_Y6_spawn)[names(larvae_Y6_spawn) == "sampleNo"] <- "Net"
-names(larvae_Y6_spawn)[names(larvae_Y6_spawn) == "Temperature"] <- "Temp"
-names(larvae_Y6_spawn)[names(larvae_Y6_spawn) == "Comment"] <- "Comments"
+names(larvae_spawn)[names(larvae_spawn) == "SamplePoint"] <- "Site"
+names(larvae_spawn)[names(larvae_spawn) == "SampleDate"] <- "Date"
+names(larvae_spawn)[names(larvae_spawn) == "VolumeFiltered"] <- "Vol_Net"
+names(larvae_spawn)[names(larvae_spawn) == "sampleNo"] <- "Net"
+names(larvae_spawn)[names(larvae_spawn) == "Temperature"] <- "Temp"
+names(larvae_spawn)[names(larvae_spawn) == "Comment"] <- "Comments"
 
 # Flow data delivered as megalitres per day (Q_ML_d)
 # Update column names to match with Y3:
@@ -209,7 +219,7 @@ names(larvae_Y4_spawn) <- names(larvae_Y5_spawn)
 names(larvae_Y3_spawn)[!names(larvae_Y3_spawn) %in% names(larvae_Y5_spawn)]
 
 # Put datasets together:
-larvae_list <- list(larvae_Y3_spawn, larvae_Y5_spawn, larvae_Y5_spawn, larvae_Y6_spawn)
+larvae_list <- list(larvae_Y3_spawn, larvae_Y5_spawn, larvae_Y5_spawn, larvae_spawn)
 
 # Reduce dataframes in larvae list to common columns:
 for (i in 1:length(larvae_list)){
@@ -223,29 +233,34 @@ for (i in 1:length(larvae_list)){
 }
 
 spawn_data <- do.call(rbind, larvae_list) # Combine all dataframes into one
-# spawn_data <- Reduce(function(x,y) merge(x,y, all = TRUE), larvae_list)
 
-# Check sitecodes all match
+### Site diambiguation
+
+# unique(spawn_data$Site)
+# table(spawn_data$Site)
+#  [1] "Cable Hole"          "Cemetary bend"       "Loch Garry"          "McCoys"              "Murchison"          
+#  [6] "Pyke Road"           "Shepparton Causeway" "Shepparton causeway" "Yambuna"             "Darcy's Track"      
+# [11] "Loch Garry Gauge"    "McCoys Bridge"       "Broken"              "Campaspe"            "Lodden"  
+
 # unique(spawn_data$Site) # Several site names need updating for consisntency with previous datasets
 spawn_data$Site[spawn_data$Site == "Loch Garry Gauge"] <- "Loch Garry"
 spawn_data$Site[spawn_data$Site %in% c("McCoys", "McCoys Bridge")] <- "McCoy's Bridge"
-spawn_data$Site[spawn_data$Site %in% c("Shepparton causeway", "Shepparton Causeway", "Darcy's Track")] <- "Shepparton Causeway" # For site effect - should be checked.
+spawn_data$Site[spawn_data$Site %in% c("Shepparton causeway", "Shepparton Causeway")] <- "Shepparton Causeway" # For site effect - should be checked.
+spawn_data$Site[spawn_data$Site == "Darcy's Track"] <- "Pyke Road" # For site effect - should be checked.
 
-# sum(spawn_data$Site == "Murchison") # 1 obs - remove
-# sum(spawn_data$Site == "Cemetary bend") # 1 obs - remove
-# sum(spawn_data$Site == "Cable Hole") # 127 obs - keep if possible
-spawn_data <- spawn_data[!spawn_data$Site %in% c("Cemetary bend", "Murchison"),] # Remove Shepparton causeway - not used in analysis
+# Remove all sites except Pyke Road, Loch Garry, McCoy's Bridge and Yambuna
+spawn_data <- spawn_data[spawn_data$Site %in% c("Pyke Road", "Loch Garry", "McCoy's Bridge", "Yambuna"),]
 
-# There should only be 5 now:
-# unique(spawn_data$Site) # "Cable Hole", "Pyke Road", "Loch Garry", "McCoy's Bridge", "Yambuna"
+# There should only be 4 now:
+# unique(spawn_data$Site) # "Pyke Road", "Loch Garry", "McCoy's Bridge", "Yambuna"
 
 # Create Site_code based on order upstream
-spawn_data$Site_Code[spawn_data$Site == "Shepparton Causeway"] <- "SC"
+# spawn_data$Site_Code[spawn_data$Site == "Shepparton Causeway"] <- "SC"
 spawn_data$Site_Code[spawn_data$Site == "Loch Garry"] <- "LG"
 spawn_data$Site_Code[spawn_data$Site == "McCoy's Bridge"] <- "MC"
 spawn_data$Site_Code[spawn_data$Site == "Yambuna"] <- "YB"
-spawn_data$Site_Code[spawn_data$Site == "Cable Hole"] <- "CH"
-spawn_data$site_no <- c(1:5)[match(spawn_data$Site_Code, c("CH", "SC",  "LG", "MC", "YB"))] # Order downstream from weir
+spawn_data$Site_Code[spawn_data$Site == "Pyke Road"] <- "DT"
+spawn_data$site_no <- c(1:4)[match(spawn_data$Site_Code, c("DT", "LG", "MC", "YB"))] # Order downstream from weir
 
 # Coerce all columns to appropriate types:
 spawn_data$Site <- as.character(spawn_data$Site)
@@ -257,7 +272,7 @@ spawn_data$Temp <- as.numeric(spawn_data$Temp)
 spawn_data$Larvae <- as.numeric(spawn_data$Larvae)
 
 # Check for rows with no flow, temp, net no. or year data
-# nrow(spawn_data[which(is.na(spawn_data$Temp)),]) # 128 rows - remove all.
+# nrow(spawn_data[which(is.na(spawn_data$Temp)),]) # 107 rows - remove all.
 # nrow(spawn_data[which(is.na(spawn_data$Net)),]) # 0 rows
 # nrow(spawn_data[which(is.na(spawn_data$Date)),]) # 0 rows
 # nrow(spawn_data[which(is.na(spawn_data$Larvae)),]) # 235 rows - impute 0
@@ -271,32 +286,30 @@ spawn_data$Larvae[is.na(spawn_data$Larvae)] <- 0 # Impute 0 for larvae counts
 # check comments
 spawn_comments <- unique(spawn_data$Comments[which(!is.na(spawn_data$Comments))])
 # Some comments not bad, others suggest bias or invalid samples
-invalid_samples <- spawn_comments[c(5, 6, 7, 8, 9, 11, 12, 16, 17, 21)]
+invalid_samples <- spawn_comments[c(5, 6, 7, 8, 9, 11, 12, 16, 17)]
 spawn_data <- spawn_data[!spawn_data$Comments %in% invalid_samples, ]
 
 # --- Add flow data
 # flow_v21 <- readxlsb::read_xlsb(path = paste0(MER2_Y6_wd, "Hydrology Data_v21.xlsb"), sheet = "Flow Data")
-flow_v23 <- 
+flow_v23 <- readRDS(file = "derived_datasets/hydrology_v23.rds")
+
+# Estimate Darcy's Track based on Murchison +1 day
+flow_v23$`Darcy's Track` <- flow_v23$`Murchison` # Darcy's Track uses the Murchison gauge for flow
+flow_v23$`Darcy's Track`$Time <- flow_v23$`Murchison`$Time + 1 # Add 1 day to Murchison gauge for Darcy's Track
 
 # Reminder of flow sites (in order downstream):
-# 1. Cable Hole -> Goulburn Weir Gauge (ID: 405253)
 # 2. Pyke Road -> Murchison (ID: 405200) +1 day
 # 3. Loch Garry -> (ID: 405204)
 # 4. McCoy's Bridge Gauge (ID: 405232)
 # 5. Yambuna Gauge (ID: 405232)
 
-# Add flow data to spawn_data:
-flow_data <- flow_v21[,c(1, 5, 9, 13, 18, 22, 23)]
-colnames(flow_data) <- c("Date", "SH", "MC", "MR", "LG", "MU", "DT")
-flow_data <- flow_data[-c(1:4),]
+spawn_data$Q_ML_d[spawn_data$Site == "Pyke Road"] <- flow_v23$`Darcy's Track`$`Corrected Flow`[match(spawn_data$Date[spawn_data$Site == "Pyke Road"], flow_v23$`Darcy's Track`$Time)]
 
-flow_data[, 2:ncol(flow_data)] <- lapply(flow_data[, 2:ncol(flow_data)], function(x) as.numeric(as.character(x))) # Convert to numeric]
+spawn_data$Q_ML_d[spawn_data$Site == "Loch Garry"] <- flow_v23$`Loch Garry`$`Corrected Flow`[match(spawn_data$Date[spawn_data$Site == "Loch Garry"], flow_v23$`Loch Garry`$Time)]
 
-spawn_data$Q_ML_d[spawn_data$Site == "Cable Hole"] <- flow_data$MR[match(spawn_data$Date[spawn_data$Site == "Cable Hole"], flow_data$Date)]
-spawn_data$Q_ML_d[spawn_data$Site == "Pyke Road"] <- flow_data$DT[match(spawn_data$Date[spawn_data$Site == "Pyke Road"], flow_data$Date)]
-spawn_data$Q_ML_d[spawn_data$Site == "Loch Garry"] <- flow_data$LG[match(spawn_data$Date[spawn_data$Site == "Loch Garry"], flow_data$Date)]
-spawn_data$Q_ML_d[spawn_data$Site == "McCoy's Bridge"] <- flow_data$MC[match(spawn_data$Date[spawn_data$Site == "McCoy's Bridge"], flow_data$Date)]
-spawn_data$Q_ML_d[spawn_data$Site == "Yambuna"] <- flow_data$MC[match(spawn_data$Date[spawn_data$Site == "Yambuna"], flow_data$Date)]
+spawn_data$Q_ML_d[spawn_data$Site == "McCoy's Bridge"] <- flow_v23$`McCoy's Bridge`$`Corrected Flow`[match(spawn_data$Date[spawn_data$Site == "McCoy's Bridge"], flow_v23$`McCoy's Bridge`$Time)]
+
+spawn_data$Q_ML_d[spawn_data$Site == "Yambuna"] <- flow_v23$`McCoy's Bridge`$`Corrected Flow`[match(spawn_data$Date[spawn_data$Site == "Yambuna"], flow_v23$`McCoy's Bridge`$Time)]
 
 # Check that flow data is numeric and convert to cubic metres per second (m3/s):
 spawn_data$Q_ML_d <- as.numeric(spawn_data$Q_ML_d)
@@ -326,8 +339,6 @@ for (i in 1:nrow(spawn_data)){
 # 5 week antecendent flow
 Q_5wk <- rep(NA, length(spawn_data$Site_Code))
 
-
-
 antecent_avg <- function(prior_value, # values from prior data
                          prior_dates, # dates from prior data
                          target_date, # dates in current data
@@ -339,11 +350,25 @@ antecent_avg <- function(prior_value, # values from prior data
   return(target_value)
 }
 
-spawn_data$Q_5wk[spawn_data$Site == "Cable Hole"] <- antecent_avg(flow_data$MR, flow_data$Date, spawn_data$Date[spawn_data$Site == "Cable Hole"])
-spawn_data$Q_5wk[spawn_data$Site == "Pyke Road"] <- antecent_avg(flow_data$DT, flow_data$Date, spawn_data$Date[spawn_data$Site == "Pyke Road"])
-spawn_data$Q_5wk[spawn_data$Site == "Loch Garry"] <- antecent_avg(flow_data$LG, flow_data$Date, spawn_data$Date[spawn_data$Site == "Loch Garry"])
-spawn_data$Q_5wk[spawn_data$Site == "McCoy's Bridge"] <- antecent_avg(flow_data$MC, flow_data$Date, spawn_data$Date[spawn_data$Site == "McCoy's Bridge"])
-spawn_data$Q_5wk[spawn_data$Site == "Yambuna"] <- antecent_avg(flow_data$MC, flow_data$Date, spawn_data$Date)
+spawn_data$Q_5wk[spawn_data$Site == "Pyke Road"] <- antecent_avg(
+  flow_v23$`Darcy's Track`$`Corrected Flow`, 
+  flow_v23$`Darcy's Track`$Time, 
+  spawn_data$Date[spawn_data$Site == "Pyke Road"])
+
+spawn_data$Q_5wk[spawn_data$Site == "Loch Garry"] <- antecent_avg(
+  flow_v23$`Loch Garry`$`Corrected Flow`, 
+  flow_v23$`Loch Garry`$Time, 
+  spawn_data$Date[spawn_data$Site == "Loch Garry"])
+
+spawn_data$Q_5wk[spawn_data$Site == "McCoy's Bridge"] <- antecent_avg(
+  flow_v23$`McCoy's Bridge`$`Corrected Flow`, 
+  flow_v23$`McCoy's Bridge`$Time, 
+  spawn_data$Date[spawn_data$Site == "McCoy's Bridge"])
+
+spawn_data$Q_5wk[spawn_data$Site == "Yambuna"] <- antecent_avg(
+  flow_v23$`McCoy's Bridge`$`Corrected Flow`, 
+  flow_v23$`McCoy's Bridge`$Time, 
+  spawn_data$Date[spawn_data$Site == "Yambuna"])
 
 # Write data to file for temporary use
 saveRDS(spawn_data, file = "data/spawn_data.RData")
@@ -423,9 +448,7 @@ The vegetation dataset covers samples taken from 2014 to 2026, with the most rec
 
 Notes - expectation for the IVT and winter models - should they use the same sampling period? No samples are taken in winter, so the winter model will have to use a different sampling period. The IVT model will use the same sampling period as the other vegetation models.
 
-Autumn pulse - how to choose an endpoint? 
-
-
+Autumn pulse - how to choose an endpoint?
 
 ```{r}
 #| label: vegetation_assembly
@@ -1123,68 +1146,86 @@ source("code/filepaths_mer2.R")
 # The following code compiles MER2 data from 2024-2025.
 # Again, ignore the warnings about NAs in the dataset or "New names:".
 mbol_sheets_Y6 <- rio::import_list(paste0(mbol_Y6_wd, "BASE_results all sites Year 1 for UoM.xlsx"))
+mbol_sheets_Y7 <- rio::import_list(paste0(mbol_Y7_wd, "BASE_results all sites 010525 to 010526.xlsx"))
+mbol_sheets <- c(mbol_sheets_Y6, mbol_sheets_Y7)
 
-for (i in 1:length(mbol_sheets_Y6)){
-  mbol_sheets_Y6[[i]] <- mbol_sheets_Y6[[i]][c(
+# Remove empty sheets:
+mbol_sheets <- mbol_sheets[!sapply(mbol_sheets, function(x) all(is.na(x)))]
+names(mbol_sheets)
+
+# Correct names so that they only retain either "Broken Ck", "Broken R", "McCoys", or "Murchison" in the name:
+names(mbol_sheets) <- gsub("'", "", names(mbol_sheets))
+names(mbol_sheets) <- gsub(".*(Broken Ck|Broken R|McCoys|Murchison).*", "\\1", names(mbol_sheets))
+names(mbol_sheets)
+
+# Trim sheets to only include relevant columns:
+for (i in 1:length(mbol_sheets)){
+  mbol_sheets[[i]] <- mbol_sheets[[i]][c(
     "Date", "GPP.mean", "GPP.sd", "ER.mean", "ER.sd", "K.mean", "K.sd", "totDailyLight", "aveDailyTemp", "DIC", "R2", "Acceptable Fit")]
-  mbol_sheets_Y6[[i]]$Site <- c("Broken Creek", "Broken River", "Broken Creek", "Broken River", "McCoy's Bridge", "Murchison")[i]
-  mbol_sheets_Y6[[i]]$SiteCode <- c("BC", "BR", "BC", "BR", "MC", "MU")[i]
+  mbol_sheets[[i]]$Site <- names(mbol_sheets)[i]
 }
 
-metabolism_Y6 <- do.call("rbind", mbol_sheets_Y6)
-rownames(metabolism_Y6) <- NULL
+metabolism_BASE <- do.call("rbind", mbol_sheets)
+rownames(metabolism_BASE) <- NULL
+
+# Add sitecode:
+metabolism_BASE$SiteCode <- c("BC", "BR", "MC", "MU")[match(metabolism_BASE$Site, c("Broken Ck", "Broken R", "McCoys", "Murchison"))]
 
 # Data cleaning
 # Remove rows with no `Acceptable Fit` value
-unique(metabolism_Y6$`Acceptable Fit`) # Should be only yes or no
-sum(metabolism_Y6$`Acceptable Fit` == "Yes") # 1276
-sum(metabolism_Y6$`Acceptable Fit` == "No") # 792
-metabolism_Y6 <- metabolism_Y6[metabolism_Y6$`Acceptable Fit` == "Yes", ]
+unique(metabolism_BASE$`Acceptable Fit`) # Should be only yes or no
+sum(metabolism_BASE$`Acceptable Fit` == "Yes") # 2070
+sum(metabolism_BASE$`Acceptable Fit` == "No") # 1363
+metabolism_BASE <- metabolism_BASE[metabolism_BASE$`Acceptable Fit` == "Yes", ]
 
 # Check data classes
-# str(metabolism_Y6)
+# str(metabolism_BASE)
 # R2 is a character for some reason, so we need to convert it to numeric
-metabolism_Y6$R2 <- as.numeric(metabolism_Y6$R2)
+metabolism_BASE$R2 <- as.numeric(metabolism_BASE$R2)
 
 # Everything else looks good.
 # Transform Light:
-metabolism_Y6$Light <- metabolism_Y6$totDailyLight # Convert to mol m-2 d-1
-metabolism_Y6$Light_W <- metabolism_Y6$totDailyLight * 9e-05 # Convert to mol m-2 d-1
-metabolism_Y6$Temp <- metabolism_Y6$aveDailyTemp # Rename - already in degrees Celsius
+metabolism_BASE$Light <- metabolism_BASE$totDailyLight # Convert to mol m-2 d-1
+# Following conversion is not correct - this was from an old document in Flow-MER 1 that was likely incorrect:
+metabolism_BASE$Light_W <- metabolism_BASE$totDailyLight * 9e-05 # Convert to mol m-2 d-1
+metabolism_BASE$Temp <- metabolism_BASE$aveDailyTemp # Rename - already in degrees Celsius
 
 ### Flow and e-flow data ###
 
-# Import flow data
-full_hydrology_data_v21 <- readxlsb::read_xlsb(path = paste0(MER2_Y6_wd, "Hydrology Data_v21.xlsb"),
-                                                     sheet = "Flow Data")
-# Selecting columns from excel file:
-flow_cols <- c(1, 5, 9, 13, 18, 22, 23, 30, 34)
-flow_names <- c("Date", "SH", "MC", "MR", "LG", "MU", "DT", "BC", "BR")
+# Import hydrology data
+hydrology_list <- readRDS(file = "derived_datasets/hydrology_v23.rds")
+hydrology_wb <- openxlsx2::wb_load(file = paste0(MER2_Y7_wd, "Hydrology Data_v23.xlsb"))
+metabolism_hydrology <- openxlsx2::wb_to_df(hydrology_wb, sheet = "Metabolism")
 
-hydrology_data_v21 <- full_hydrology_data_v21[,flow_cols]
-names(hydrology_data_v21) <- flow_names
+# Fix column names:
+metabolism_hydrology_sites <- metabolism_hydrology[1,2:ncol(metabolism_hydrology)]
+colnames(metabolism_hydrology) <- c("Date", metabolism_hydrology_sites)
 
-# cleaning:
-hydrology_data_v21 <- na.omit(hydrology_data_v21)
-hydrology_data_v21 <- hydrology_data_v21[!hydrology_data_v21$Date < as.Date("2015-07-01"),]
+# Find rows with NAs:
+# max(which(is.na(metabolism_hydrology$Gowangardie))) # Can safely remove NAs
+metabolism_hydrology <- na.omit(metabolism_hydrology)
+str(metabolism_hydrology)
 
-# change character data to numeric:
-for (col in flow_names){
-  if (col != "Date"){
-    class(hydrology_data_v21[,col]) <- "numeric"
-  }
-}
+# Flow data recorded as chr, change to numeric:
+metabolism_hydrology[,2:ncol(metabolism_hydrology)] <- lapply(metabolism_hydrology[,2:ncol(metabolism_hydrology)], as.numeric)
+
+# Change column names in metabolism_hydrology to be consistent with those in metabolism_BASE:
+colnames(metabolism_hydrology)[colnames(metabolism_hydrology) == "Orrvale"] <- "Broken Ck"
+colnames(metabolism_hydrology)[colnames(metabolism_hydrology) == "Gowangardie"] <- "Broken R"
+colnames(metabolism_hydrology)[colnames(metabolism_hydrology) == "McCoys Bridge"] <- "McCoys"
+colnames(metabolism_hydrology)[colnames(metabolism_hydrology) == "Moss Road"] <- "Murchison"
+
 # Introduced some NAs...
 # hydrology_data_v21 <- na.omit(hydrology_data_v21)
-hydrology_data_v21 <- hydrology_data_v21[,colnames(hydrology_data_v21) %in% unique(metabolism_Y6$SiteCode) | colnames(hydrology_data_v21) == "Date"]
+metabolism_hydrology <- metabolism_hydrology[,colnames(metabolism_hydrology) %in% unique(metabolism_BASE$Site) | colnames(metabolism_hydrology) == "Date"]
 
-metabolism_Y6$Date <- as.Date(metabolism_Y6$Date)
-metabolism_Y6$flow <- NA
+# metabolism_BASE$Date <- as.Date(metabolism_BASE$Date)
+metabolism_BASE$flow <- NA
 
-for (i in 2:ncol(hydrology_data_v21)){
-  site_iter <- which(metabolism_Y6$SiteCode %in% colnames(hydrology_data_v21)[i])
-  metabolism_Y6$flow[site_iter] <- 
-    hydrology_data_v21[,colnames(hydrology_data_v21)[i]][match(metabolism_Y6$Date[site_iter], hydrology_data_v21$Date)]
+for (i in 2:ncol(metabolism_hydrology)){
+  site_iter <- which(metabolism_BASE$Site %in% colnames(metabolism_hydrology)[i])
+  metabolism_BASE$flow[site_iter] <- 
+    metabolism_hydrology[,colnames(metabolism_hydrology)[i]][match(metabolism_BASE$Date[site_iter], metabolism_hydrology$Date)]
 }
 
 
@@ -1194,35 +1235,37 @@ for (i in 2:ncol(hydrology_data_v21)){
 metabolism_mer1_no_br_bc <- metabolism_mer1[!(metabolism_mer1$SiteCode %in% c("BC", "BR")),]
 
 # Combine MER1 and MER2 data:
-colnames(metabolism_Y6)
+colnames(metabolism_BASE)
 colnames(metabolism_mer1_no_br_bc)
+# unique(metabolism_mer1_no_br_bc$Site)
+metabolism_mer1_no_br_bc$Site[metabolism_mer1_no_br_bc$Site == "McCoy's Bridge"] <- "McCoys"
 
-metabolism_Y6 <- metabolism_Y6[, c("Date", "Site", "SiteCode", 
+metabolism_BASE <- metabolism_BASE[, c("Date", "Site", "SiteCode", 
                                    "GPP.mean", "GPP.sd", "ER.mean", "ER.sd", "K.mean", "K.sd", 
                                    "Acceptable Fit", "R2",
                                    "Light", "Light_W", "Temp", "flow")]
-metabolism_combined <- rbind(metabolism_mer1_no_br_bc, metabolism_Y6)
+
+metabolism_combined <- rbind(metabolism_mer1_no_br_bc, metabolism_BASE)
 
 str(metabolism_combined)
 metabolism_combined$R2 <- as.numeric(metabolism_combined$R2)
 
-## Add e-flow
+## Add e-flow to Murchison and McCoys:
+hydrology_list <- readRDS(file = "derived_datasets/hydrology_v23.rds")
+metabolism_combined$e_flow <- NA
+metabolism_combined$e_flow[metabolism_combined$Site == "Murchison"] <- hydrology_list$Murchison$Eflow[match(metabolism_combined$Date[metabolism_combined$Site == "Murchison"], hydrology_list$Murchison$Time)]
+metabolism_combined$e_flow[metabolism_combined$Site == "McCoys"] <- hydrology_list$`McCoy's Bridge`$Eflow[match(metabolism_combined$Date[metabolism_combined$Site == "McCoys"], hydrology_list$`McCoy's Bridge`$Time)]
 
-e_flow <- readRDS(file = "data/E_flow_v21.rds")
+## Add e-flow from rice's weir csv (Broken Ck):
 e_flow_rw <- read.csv(file = paste0(mbol_Y6_wd, "rices_weir_eflow_2025.csv"))
 e_flow_rw$Date <- as.Date(substr(e_flow_rw$DateTime, 1, nchar(e_flow_rw$DateTime) - 5), format = "%d/%m/%Y")
-e_flow$BC <- e_flow_rw$Environmental[match(e_flow$Date, e_flow_rw$Date)]
-metabolism_combined$e_flow <- NA
 
-for (i in 2:ncol(e_flow)){
-  site_iter <- which(metabolism_combined$SiteCode %in% colnames(e_flow)[i])
-  metabolism_combined$e_flow[site_iter] <- 
-    e_flow[,colnames(e_flow)[i]][match(metabolism_combined$Date[site_iter], e_flow$Date)]
-}
+# Add Broken Ck e-flow values to metabolism_combined:
+metabolism_combined$e_flow[metabolism_combined$Site == "Broken Ck"] <- e_flow_rw$Environmental[match(metabolism_combined$Date[metabolism_combined$Site == "Broken Ck"], e_flow_rw$Date)]
 
 # Update flow values for Broken Creek (Broken River needs updating too, but will worry about this later):
-metabolism_combined$flow[metabolism_combined$SiteCode == "BC"] <- 
-  e_flow_rw$Actual.flow[match(metabolism_combined$Date[metabolism_combined$SiteCode == "BC"], e_flow_rw$Date)]
+# metabolism_combined$flow[metabolism_combined$Site == "Broken Ck"] <- 
+#   e_flow_rw$Actual.flow[match(metabolism_combined$Date[metabolism_combined$SiteCode == "BC"], e_flow_rw$Date)]
 
 saveRDS(metabolism_combined, file = "data/metabolism_combined.rds")
 write.csv(metabolism_combined, file = "data/metabolism_combined.csv", row.names = FALSE)

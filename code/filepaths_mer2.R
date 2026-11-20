@@ -1,9 +1,10 @@
 ### ----- Setup script ----- ###
 
 # Setting up filepaths for the project
+root_wd <- "/Users/tewilkins/Library/CloudStorage/OneDrive-TheUniversityofMelbourne-GoulburnFlowMER/MER 2.0 (2024-29)/"
 
-MER2_Y6_wd <- "/Users/tewilkins/Library/CloudStorage/OneDrive-SharedLibraries-TheUniversityofMelbourne/Goulburn Flow MER - Documents/MER 2.0 (2024-29)/Data/Year 6 - 2024-25/2024-25 data/"
-MER2_Y7_wd <- "/Users/tewilkins/Library/CloudStorage/OneDrive-SharedLibraries-TheUniversityofMelbourne/Goulburn Flow MER - Documents/MER 2.0 (2024-29)/Data/Year 7 - 2025-26/2025-26 data/"
+MER2_Y6_wd <- paste0(root_wd, "Data/Year 6 - 2024-25/2024-25 data/")
+MER2_Y7_wd <- paste0(root_wd, "Data/Year 7 - 2025-26/2025-26 data/")
 
 # Fish larvae data folders
 larvae_Y6_wd <- paste0(MER2_Y6_wd, "WK - Fish larvae/")
@@ -26,6 +27,6 @@ mbol_Y6_wd <- paste0(MER2_Y6_wd, "MG - Metabolism/")
 mbol_Y7_wd <- paste0(MER2_Y7_wd, "MG - Metabolism/")
 
 # MDMS data upload directories:
-MER2_Y6_mdms <- "/Users/tewilkins/Library/CloudStorage/OneDrive-SharedLibraries-TheUniversityofMelbourne/Goulburn Flow MER - Documents/MER 2.0 (2024-29)/Data/Year 6 - 2024-25/GRANT_MDMS/"
-MER2_Y7_mdms <- "/Users/tewilkins/Library/CloudStorage/OneDrive-SharedLibraries-TheUniversityofMelbourne/Goulburn Flow MER - Documents/MER 2.0 (2024-29)/Data/Year 7 - 2025-26/GRANT_MDMS/"
+MER2_Y6_mdms <- paste0(root_wd, "Data/Year 6 - 2024-25/GRANT_MDMS/")
+MER2_Y7_mdms <- paste0(root_wd, "Data/Year 7 - 2025-26/TW - Data Management/")
 

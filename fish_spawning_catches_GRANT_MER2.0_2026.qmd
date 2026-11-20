@@ -1,0 +1,1063 @@
+---
+title: "Flow-MER 2.0 2026 Goulburn River Selected Area Scientific Report - Fish spawning data analysis and outputs."
+author: "Thomas Wilkins, Angus Webb, Wim Bovill, Wayne Koster, David R Dawson"
+format:
+  docx:
+    reference-doc: template.docx
+    toc: true
+    number-sections: false
+editor: visual
+bibliography: ../references.bib
+---
+
+```{r}
+#| label: setup
+#| include: false
+#| warning: false
+#| message: false
+#| echo: false
+
+# Load packages
+source("code/functions.R")
+
+load_packages(c("tidyverse", "rstan", "ggplot2", "loo"))
+
+# setup
+proj_seed <- 56024
+set.seed(proj_seed)
+
+```
+
+## 1. Introduction
+
+This document details the analysis of spawning by the golden perch (*Macquaria ambigua*) in the Goulburn River, spanning years from 2014 to 2021, and from 2023 to 2026. In this document, we investigated the effects of flow, antecedent flow and temperature on the occurrence of *M. ambigua* larvae at four sites in the Goulburn River (Darcy's Track, Loch Garry, McCoy's Bridge, and Yambuna).
+
+We also modelled a temperature threshold that enables a spawning response to flow, which was previously observed by @king2016 and @webb2022. We inferred the effects of daily flow (ML/day) and antecent flow (mean ML/day in 5 weeks prior) on presence of larval *M. ambigua* with a hierarchical mixed-effects Bernoulli model, developed within the Bayesian framework of Stan [@gelman2015; @carpenter2017]. Using these methods, we have addressed the following questions relating to spawning by *M. ambigua* in study sites across the Goulburn River and Northern Victorian Territories:
+
+1.  How does flow and antecedent flow influence the occurrence of spawning by *M. ambigua*?
+
+2.  What is the minimum in-stream temperature required for flow to influence the occurrence of spawning?
+
+Section 1 of this document provides the modelling background to the figures in later sections. Section 2 contains summary model outputs that should be useful for preparing the chapter in the annual scientific report. Later sections provide greater technical details of the modelling and are not suitable for the general report.
+
+### 1.1. Model overview
+
+The model was adapted from @webb2022, who specified a hierarchical model for predicting each spawning occurrence $i$ as a Bernoulli trial (given by $y_i$, @eq-lp1). Likelihood was expressed as a logit-transformed linear predictor ($\mu_i$), composed of fixed and random effects:
+
+$$
+\begin{align}
+y_i &\sim Bernoulli(\mu_i) \\
+logit(\mu_i) &= \alpha + \theta_{Ti} * \beta_{1j} *Q_i + \beta_{2j} * antQ_i + \alpha_{site[j]} + \alpha_{net[k]} + \alpha_{survey[m]}
+\end{align}
+$$ {#eq-lp1}
+
+In ([@eq-lp1]), $\alpha$ represents a global intercept across all samples, and regression slopes $\beta_1$ and $\beta_2$ imply coefficients fitted to the scaled data covariates for flow ($Q_i$) and 5-week antecedent flow ($antQ_i$) respectively. Random effects were specified for each net $k$ (represented by $\alpha_{net[k]}$) at each each site $j$ (represented by $\alpha_{site[j]}$), from field surveys conducted on year $m$ ($\alpha_{survey[m]}$).
+
+$$
+logit(\theta_{Ti}) = \tau(T_i - T_\theta) 
+$$ {#eq-thres1}
+
+The parameter $\theta_{T[i]}$ ([@eq-thres1]) implies a function such that the effect of $Q_i$ is modeled when the observed temperature at a site ($T_i$) exceeds a modeled global threshold ($T_\theta$). The parameter $\tau$ scales the slope of the logistic function for $\theta_{T[i]}$ to allow for a steeper threshold gradient if the data permits.
+
+## 2. Results and graphical outputs
+
+The results of the model are presented in three sections:
+
+1.  The estimated temperature threshold for the flow effect on occurrence in *M. ambigua*.
+
+2.  The estimated effect sizes for flow, antecedent flow and site on spawning occurrence, as indicated by the estimated regression coefficients for each effect.
+
+3.  Predicted occurrences of spawning in response to flow and varying antecedent flow cases, at each site (Pyke Road, Loch Garry, McCoy's Bridge and Yambuna). Occurrence was predicted under two temperature cases (above and below the estimated threshold).
+
+### 2.1. Temperature threshold estimate
+
+```{r}
+#| label: fig-T_thresh
+#| echo: false
+#| fig-width: 8
+#| fig-height: 4
+#| fig-cap: "Density plot (A) of posterior temperature threshold parameter (T_thresh), and estimated effect of temperature on flow (+/- 95% Bayesian Credible Interval) from model posterior estimates (B). Dotted lines indicate lower and upper 95% Bayesian Confidence Interval (BCI) boundaries, and the dashed line indicates the median."
+
+# read in stan data:
+standata <- readRDS("data/spawn_standata.RData")
+#spawn_env <- readRDS("data/spawn_env.RData")
+draws <- readRDS("draws/spawn_draws.RData")
+
+# Threshold from 2024 model:
+threshold <- draws$T_thresh * sd(standata$T_env) + mean(standata$T_env)
+# quantile(threshold, probs = c(0.025, 0.5, 0.975))
+
+# Temperature effect in 2024 model:
+# extract theta_T and compute mean:
+theta_T <- draws$theta_T
+theta_T_mean <- apply(theta_T, 2, mean)
+theta_T_mean <- round(theta_T_mean, 4)
+
+# arrange temperature effect and 
+theta_T_probs <- as.data.frame(t(apply(theta_T, 2, quantile, c(0.025, 0.5, 0.975))))
+theta_T_probs$T <- standata$T_env # Add temperature data
+theta_T_probs_ordered <- theta_T_probs[order(theta_T_probs$`50%`),]
+theta_T_probs_ordered <- round(theta_T_probs_ordered, 5)
+
+lo <- layout(matrix(c(1,2), ncol = 2), widths = c(4,4), heights = 4)
+
+# plotting threshold and temperature effect 
+plot(density(threshold), main = "", xlab = "Estimated temperature threshold coefficient (°C)")
+abline(v = quantile(threshold, probs = c(0.025, 0.5, 0.975)), lty=c(3,2,3))
+title(main = " A", adj = 0, line = -1, cex = 2)
+# plot.new();
+
+# par(mar = c(4, 6, 2, 2))
+plot(theta_T_probs_ordered$`50%` ~ theta_T_probs_ordered$T, type = "l", ylab = "Temperature effect on Q (± 95% CI)",
+     xlab = "Observed Temperature (°C)")
+points(x = theta_T_probs_ordered$T, y = theta_T_probs_ordered$`2.5%`, type = "l", col = "grey")
+points(x = theta_T_probs_ordered$T, y = theta_T_probs_ordered$`97.5%`, type = "l", col = "grey")
+title(main = " B", adj = 0, line = -1, cex = 2)
+
+
+
+
+```
+
+The estimated median temperature threshold was 18.7 degrees celsius (95% BCI = 18.51-18.97, @fig-T_thresh A), and is very close to the threshold determined by @webb2022. We found the estimated effect of temperature on flow was positive and strong, and implied the effect of flow below the threshold was effectively zero [@fig-T_thresh B]. This supports previous studies suggesting that the effect of temperature on flow is a strong predictor of spawning occurrence in *M. ambigua* [@king2016].
+
+### 2.2. Model estimates
+
+Estimates for the effects of flow (ML/day) and average antecedent flow in the 5 weeks prior (mean ML/day per 5 week period) were extracted from posterior MCMC draws. Effects were considered strong if the 95% Bayesian Credible Interval (BCI) did not encompass 0.
+
+The median effect of flow (Q) was positive and strong at all four sites: Pyke Road (median = 2.5, 95% BCI = 1.4 - 4.0), Loch Garry (median = 3.4, 95% BCI = 1.7 - 5.6), McCoy's Bridge (median = 6.4, 95% BCI = 4.0 - 9.2), and Yambuna (median = 6.1, 95% BCI = 3.8 - 9.1) [@fig-flow_coef]. The effect of antecedent flow (antQ) was weakly positive for Yambuna (median = 0.6, 95% BCI = 0.2 - 1.2), but encompassed 0 for all other sites. Site-level effects not associated with flow did not vary between sites (all 95% BCI encompassed 0), suggesting that the effect of flow on spawning occurrence was similar across sites.
+
+```{r}
+#| label: fig-flow_coef
+#| echo: false
+#| fig-width: 7
+#| fig-height: 5
+#| fig-cap: "Regression coefficients for the effects of Q, antQ and site, extracted from modeled posterior draws. From left to right, dotted lines indicate lower 95% Bayesian Confidence Interval (BCI) boundary, median, and upper 95% BCI boundary."
+
+# read in stan data:
+standata <- readRDS("data/spawn_standata.RData")
+#spawn_env <- readRDS("data/spawn_env.RData")
+spawn_data <- readRDS("data/spawn_data.RData")
+
+# Remove flow NAs
+spawn_data <- spawn_data[!is.na(spawn_data$Q_ML_d),]
+spawn_data <- spawn_data[!spawn_data$Q_5wk == "NaN",]
+
+# Remove year 2022 and any other poorly-fit data:
+spawn_data <- spawn_data[spawn_data$Year != 2022,] # Remove 2022 data
+spawn_data <- spawn_data[spawn_data$Year >= 2014,]
+spawn_data$survey_no <- as.numeric(as.factor(spawn_data$Year)) # Convert survey_no to numeric
+
+### read in draws:
+draws <- readRDS("draws/spawn_draws.RData")
+
+# coefficient plot
+### Summarise quantiles for Q, antQ and site:
+
+### Site code reference:
+
+# 1. Loch Garry -> Shepparton Gauge (ID: 405204)
+# 2. McCoy's Bridge (ID: 405232)
+# 3. Pyke Road -> Darcy's Track -> Murchison station (ID: 405200)
+# 4. Yambuna -> Barmah (ID: 409215)
+
+# in table form:
+site_lookup <- unique(spawn_data[c("Site", "Site_Code")])
+
+# extract draws for each site-specific parameter:
+Q_draws <- draws$beta_Q        # flow
+antQ_draws <- draws$beta_antQ  # antecedent flow
+site_draws <- draws$alpha_site  # site effect
+
+# create empty lists to hold quantile data:
+Q_quants <- list()
+antQ_quants <- list()
+site_quants <- list()
+
+# populate lists with quantiles:
+for (i in 1:ncol(Q_draws)){
+  Q_quants[[i]] <- quantile(Q_draws[,i], probs = c(0.025, 0.5, 0.975))
+  antQ_quants[[i]] <- quantile(antQ_draws[,i], probs = c(0.025, 0.5, 0.975))
+  site_quants[[i]] <- quantile(site_draws[,i], probs = c(0.025, 0.5, 0.975))
+}
+
+# convert lists into dataframes:
+Q_quants_df <- do.call(rbind.data.frame, Q_quants)
+antQ_quants_df <- do.call(rbind.data.frame, antQ_quants)
+site_quants_df <- do.call(rbind.data.frame, site_quants)
+
+# create useful and common names between dataframes:
+names(Q_quants_df) <- names(antQ_quants_df) <- names(site_quants_df) <- c("low", "median", "high")
+Q_quants_df$site <- antQ_quants_df$site <- site_quants_df$site <- c("Pyke Road", "Loch Garry", "McCoy's Bridge", "Yambuna")
+
+# add variable name to each dataframe then combine:
+Q_quants_df$var <- "Q"
+antQ_quants_df$var <- "antQ"
+site_quants_df$var <- "site"
+flow_quants <- rbind(Q_quants_df, antQ_quants_df, site_quants_df)
+
+flow_quants$variable_name <- c(rep("Flow (Q)", nrow(Q_quants_df)), rep("Prior flow (antQ)", nrow(antQ_quants_df)), rep("Site", nrow(site_quants_df)))
+flow_quants$variable_name <- factor(flow_quants$variable_name, levels = c("Flow (Q)", "Prior flow (antQ)", "Site"))
+
+### Ladder plot in ggplot2:
+
+library(ggplot2)
+
+p <- ggplot(flow_quants, aes(x = median, y = site)) +
+  geom_point() +
+  geom_errorbarh(aes(xmin = low, xmax = high), height = 0.2) +
+  facet_wrap(~variable_name, scales = "free_x") +
+  theme_bw() +
+  labs(x = "Regression coefficient", y = "Site") +
+  
+  # Add a vertical line at 0:
+  geom_vline(xintercept = 0, linetype = "dashed", color = "red") +
+  
+  theme(strip.background = element_blank(),
+        strip.text.x = element_text(size = 12),
+        axis.text.y = element_text(size = 10),
+        axis.title.x = element_text(size = 12),
+        axis.title.y = element_text(size = 12))
+
+p
+
+### Coefficient plot code
+
+# Variable names:
+
+vars <- c("Q","antQ","site")
+# lo <- layout(matrix(c(1:3,4,4,4),nrow = 2, byrow=TRUE),heights = c(10, 2), widths = c(14,rep(10,2)))
+# 
+# seti <- flow_quants[flow_quants$var == "Q",]
+# iorder <- c(4:1)
+# 
+# for(i in 1:length(vars)){
+#   # set first column with margins to allow axis tick labels
+#   if(i == 1){
+#     par(mar = c(2,10,3,1))
+#   } else {
+#     par(mar = c(2,1,3,1))
+#   }
+#   seti <- flow_quants[flow_quants$var == vars[i],]
+#   seti <- seti[iorder,]
+#   plot(c(seti$low,seti$high),rep(iorder,2),type = 'n', axes = FALSE, xlab = "",ylab="")
+#   points(seti$median,1:nrow(seti))
+#   for(j in 1:nrow(seti)){
+#     lines(c(seti$low[j],seti$high[j]),c(j,j))
+#   }
+#   title(main = vars[i], line = 1)
+#   abline(v = 0, lty = 3)
+#   axis(1); 
+#   if(i == 1){
+#     labels <- seti$site
+#   }else{
+#     labels <- rep("",nrow(seti))
+#   }
+#   axis(2, at= 1:nrow(seti), labels = labels, las= 1, cex = 0.4)
+#   box(bty = "l")
+# }
+# plot.new();
+# title(xlab = "Regression coefficient", line = -2, cex.lab = 1.5)
+
+```
+
+### 2.3. Predicted flow effect on spawning
+
+Spawning occurrence was predicted in response to flow ranging from 0 to 40000 ML/day, at each site (Pyke Road, McCoy's Bridge, Loch Garry and Yambuna). Predictions were made under various antecedent flow scenarios of 500, 1000, 2000, 4000 and 8000 ML/day per 5 week period prior to observations, under temperatures above and below the expected threshold of 18.6 degrees Celsius (°C) (22°C and 17°C, respectively). Spawning was predicted to occur at a site if the median posterior predicted probability of occurrence was greater than 0.8 (indicated by the black curve in [@fig-flow_scenarios].
+
+The influence of antecedent flow on spawning occurrence was negligible, with the posterior predicted number of sites with larvae remaining similar across all antecedent flow scenarios. Spawning was predicted to occur at Pyke Road and Yambuna in lower flow environments than Loch Garry and McCoy's Bridge. Spawning was predicted ($p > 0.8$) in Pyke Road when daily flow was \>12000 ML/day, Loch Garry at \>9500 ML/day, and at McCoy's Bridge and Yambuna when daily flow was \>6000 ML/day.
+
+```{r}
+#| label: fig-flow_scenarios
+#| echo: false
+#| fig-width: 12
+#| fig-height: 10
+#| fig-cap: "Estimated occurrence probabilities of Macquaria ambigua in response to flow (ML/day), under varying levels of average antecedent flow in the 5 weeks prior (500, 1000, 2000, 4000, and 8000 mean ML/day per 5 week period, shown in columns). Rows show estimates for each site (Pyke Road, Yambuna, Loch Garry, and McCoy's Bridge). Estimates are shown in each plot when temperatures are above the median threshold (22°C, in blue), and below (17°C, in grey). The shaded area represents a 95% Bayesian Credible Interval of the posterior distribution."
+
+# read in stan data:
+standata <- readRDS("data/spawn_standata.RData")
+#spawn_env <- readRDS("data/spawn_env.RData")
+spawn_data <- readRDS("data/spawn_data.RData")
+
+# Remove flow NAs
+spawn_data <- spawn_data[!is.na(spawn_data$Q_ML_d),]
+spawn_data <- spawn_data[!spawn_data$Q_5wk == "NaN",]
+
+# Remove year 2022 and any other poorly-fit data:
+spawn_data <- spawn_data[spawn_data$Year != 2022,] # Remove 2022 data
+spawn_data <- spawn_data[spawn_data$Year >= 2014,]
+spawn_data$survey_no <- as.numeric(as.factor(spawn_data$Year)) # Convert survey_no to numeric
+
+### read in draws:
+draws <- readRDS("draws/spawn_draws.RData")
+
+### Scale vectors
+Q_scale <- scale(spawn_data$Q_ML_d)
+q_pred <- seq(from = 0, to = 40000, by = 500)
+Q_pred <- (q_pred - attr(Q_scale, 'scaled:center'))/attr(Q_scale, 'scaled:scale')
+
+antQ_scale <- scale(spawn_data$Q_5wk)
+antq_pred <- c(500, 1000, 2000, 4000, 8000)
+antQ_pred <- (antq_pred - attr(antQ_scale, 'scaled:center'))/attr(antQ_scale, 'scaled:scale')
+
+T_scale <- scale(as.numeric(spawn_data$Temp))
+t_pred <- c(12:22)
+T_pred <- (t_pred - attr(T_scale, 'scaled:center'))/attr(T_scale, 'scaled:scale')
+
+### Create prediction matrix
+pred_mat = expand.grid(list(int = 1,
+                            T = T_pred,
+                            Q = Q_pred, 
+                            antQ = antQ_pred))
+
+pred_mat_unsc <- expand.grid(list(T = t_pred,
+                            Q = q_pred, 
+                            antQ = antq_pred))
+
+lp_pred <- list()
+for (m in 1:max(spawn_data$site_no)){
+  # Calculate counterfactual estimates from prediction matrix:
+  lp_pred[[m]] <- 
+    
+    # each group is 6000 draws vector * 810 transposed counterfactuals
+    
+    # global intercept:
+    draws$alpha_int %*% t(pred_mat$int) + 
+    
+    # effect of flow:
+    (draws$beta_Q[,m] %*% t(pred_mat$Q)) * 
+                            
+    # For effect of predicted mean temperature threshold on flow
+    boot::inv.logit((1 + draws$T_gradient) %*% t(pred_mat$T - median(draws$T_thresh))) + 
+
+        # Site effect:
+    draws$alpha_site[,m] +
+        
+    # Antecedent flow effect:
+    draws$beta_antQ[,m] %*% t(pred_mat$antQ)
+}
+
+p_pred <- list()
+#mean_pred <- as.data.frame(matrix(nrow = nrow(pred_mat), ncol = length(lp_pred)))
+#names(mean_pred) <- site_lookup$Site
+
+quantiles_list <- list()
+
+for (i in 1:length(lp_pred)){ # loop through each site
+  quantiles_list[[i]] <- as.data.frame(pred_mat_unsc)
+  p_pred[[i]] <- boot::inv.logit(lp_pred[[i]])   ## in a single sample
+  quantiles_list[[i]]$lower_pred <- apply(p_pred[[i]], 2, FUN = quantile, probs = 0.025)
+  quantiles_list[[i]]$med_pred <- apply(p_pred[[i]], 2, FUN = median)
+  quantiles_list[[i]]$upper_pred <- apply(p_pred[[i]], 2, FUN = quantile, probs = 0.975)
+}
+
+col1 = rgb(0.2, 0.2, 0.8, 0.25)
+col2 = rgb(0.4, 0.4, 0.4, 0.25)
+
+
+
+# lo <- layout(matrix(c(21,1,6,11,16,
+#                     21,2,7,12,17,
+#                     21,3,8,13,18,
+#                     21,4,9,14,19,
+#                     21,5,10,15,20,
+#                     22,22,22,22,22), byrow = TRUE), widths = c(2, 5, 5, 5, 5), heights = c(5, 5, 5, 5, 5, 2))
+
+# lo <- layout(matrix(c(2,1,0,3), ncol = 2, nrow = 2, byrow = TRUE), widths = c(2, 10), heights = c(10, 2))
+
+# par(mar = c(3.5, 3.5, 1.5, 0))
+# par(oma = c(3.5, 5, 0, 1))
+# par(mfrow = c(4, 5))
+
+lo <- makeLayout(cols = 5, rows = 4, nudge_y = 2)
+par(mar = c(2, 1.5, 2, 1.5))
+
+site_lookup <- data.frame(Site = unique(spawn_data$Site),
+                          Site_code = unique(spawn_data$Site_Code),
+                          site_no = unique(spawn_data$site_no))
+
+for (i in 1:length(quantiles_list)){
+  
+  Q_22C <- quantiles_list[[i]][quantiles_list[[i]]$T == 22,]
+  Q_17C <- quantiles_list[[i]][quantiles_list[[i]]$T == 17,]
+  for (j in 1:length(antq_pred)){
+    
+    # higher temperature curve (22C):
+    antQ_22C <- Q_22C[Q_22C$antQ == antq_pred[j],]
+
+    plot(antQ_22C$Q, 
+         antQ_22C$med_pred, 
+         ylim = c(0,1), xlim = c(0, max(antQ_22C$Q)), 
+         type = "n", xaxt = "n", yaxt = "n", ylab = "", xlab = "")
+    axis(1, at = c(0, 20000, 40000))
+    axis(2, at = c(0, 0.5, 1))
+    lines(antQ_22C$Q, antQ_22C$med_pred)
+    polygon(c(antQ_22C$Q, rev(antQ_22C$Q)), 
+          c(antQ_22C$lower_pred, rev(antQ_22C$upper_pred)), 
+          col=col1, border=NA)
+    
+    # Lower temperature curve (17C):
+    antQ_17C <- Q_17C[Q_17C$antQ == antq_pred[j],]  
+
+    lines(antQ_17C$Q, antQ_17C$med_pred)
+    polygon(c(antQ_17C$Q, rev(antQ_17C$Q)), 
+          c(antQ_17C$lower_pred, rev(antQ_17C$upper_pred)), 
+          col=col2, border=NA)
+    
+    title(main = paste0(antq_pred[j], " ML/day"), adj = 1)
+    title(main = paste0(c("Pyke Road", "Loch Garry", "McCoy's", "Yambuna")[i]), adj = 0.05)
+    if (i == 3 & j == 5){
+      legend("topright", legend = c(paste0("T = ", unique(antQ_22C$T), "°C"), paste0("T = ", unique(antQ_17C$T), "°C")), bg="white", fill=c(col1,col2))
+    }
+  }
+}
+
+plot.new()
+title(ylab = "Probability of occurrence", line = -1, cex.lab = 1.5)
+plot.new()
+title(xlab = "Flow discharge (ML/day)", line = -1, cex.lab = 1.5)
+
+
+### confidence in spawning:
+
+# 95% BCI:
+for (i in 1:length(quantiles_list)){
+  quantiles_list[[i]]$T <- as.numeric(quantiles_list[[i]]$T) # Convert T to numeric
+  quantiles_list[[i]]$Site <- site_lookup$Site[site_lookup$site_no == i] # Add site number
+}
+
+quantiles_22C <- do.call(rbind, lapply(quantiles_list, function(x) x[x$T == 22,]))
+
+## 50% chance of spawning occurrence > 0.8 at each site:
+
+### Pyke Road
+# min(quantiles_22C$Q[quantiles_22C$upper_pred > 0.8 & quantiles_22C$Site == "Pyke Road"]) # 6000 ML/day
+# min(quantiles_22C$Q[quantiles_22C$med_pred > 0.8 & quantiles_22C$Site == "Pyke Road"]) # 12000 ML/day
+# min(quantiles_22C$Q[quantiles_22C$lower_pred > 0.8 & quantiles_22C$Site == "Pyke Road"]) # 12000 ML/day
+
+
+# min(quantiles_22C$Q[quantiles_22C$med_pred > 0.8 & quantiles_22C$Site == "Loch Garry"]) # 16500 ML/day
+# min(quantiles_22C$Q[quantiles_22C$med_pred > 0.8 & quantiles_22C$Site == "McCoy's Bridge"]) # 16000 ML/day
+# min(quantiles_22C$Q[quantiles_22C$med_pred > 0.8 & quantiles_22C$Site == "Yambuna"]) # 8000 ML/day
+
+# 80% BCI:
+
+quantiles_80 <- list()
+
+for (i in 1:length(lp_pred)){
+  quantiles_80[[i]] <- as.data.frame(pred_mat_unsc)
+  p_pred[[i]] <- boot::inv.logit(lp_pred[[i]])   ## in a single sample
+  quantiles_80[[i]]$lower_pred <- apply(p_pred[[i]], 2, FUN = quantile, probs = 0.1)
+  quantiles_80[[i]]$med_pred <- apply(p_pred[[i]], 2, FUN = median)
+  quantiles_80[[i]]$upper_pred <- apply(p_pred[[i]], 2, FUN = quantile, probs = 0.9)
+}
+
+for (i in 1:length(quantiles_80)){
+  quantiles_80[[i]]$T <- as.numeric(quantiles_80[[i]]$T) # Convert T to numeric
+  quantiles_80[[i]]$Site <- site_lookup$Site[site_lookup$site_no == i] # Add site number
+}
+
+quantiles_80_22C <- do.call(rbind, lapply(quantiles_80, function(x) x[x$T == 22,]))
+
+# min(quantiles_80_22C$Q[quantiles_80_22C$med_pred > 0.8 & quantiles_80_22C$Site == "Pyke Road"]) # 12000 ML/day
+# min(quantiles_80_22C$Q[quantiles_80_22C$med_pred > 0.8 & quantiles_80_22C$Site == "Loch Garry"]) # 9500 ML/day
+# min(quantiles_80_22C$Q[quantiles_80_22C$med_pred > 0.8 & quantiles_80_22C$Site == "McCoy's Bridge"]) # 6500 ML/day
+# min(quantiles_80_22C$Q[quantiles_80_22C$med_pred > 0.8 & quantiles_80_22C$Site == "Yambuna"]) # 6500 ML/day
+
+
+```
+
+The figure presented in @fig-flow_scenarios2 shows similar trends in occurrence probability presented in @fig-flow_scenarios, but with the effect of varying antecedent flows removed and only a single temperature case (20°C) presented. This figure is intended to be treated as a more compact version of @fig-flow_scenarios.
+
+```{r}
+#| label: fig-flow_scenarios2
+#| echo: false
+#| fig-width: 8
+#| fig-height: 8
+#| fig-cap: "Estimated occurrence probabilities of Macquaria ambigua in response to flow (ML/day), at each site (Pyke Road, Loch Garry, McCoy's Bridge, and Yambuna). Antecedent flow (mean flow in the 5-week period prior to observation) was set to 2000 ML/day, and the temperature was set to 20 degrees celcius. The shaded area represents a 95% Bayesian Credible Interval of the posterior distribution."
+
+
+### Scale vectors
+Q_scale <- scale(spawn_data$Q_ML_d)
+q_pred <- seq(from = 0, to = 40000, by = 500)
+Q_pred <- (q_pred - attr(Q_scale, 'scaled:center'))/attr(Q_scale, 'scaled:scale')
+
+antQ_scale <- scale(spawn_data$Q_5wk)
+antq_pred <- c(500, 1000, 2000, 4000, 8000)
+antQ_pred <- (antq_pred - attr(antQ_scale, 'scaled:center'))/attr(antQ_scale, 'scaled:scale')
+
+T_scale <- scale(as.numeric(spawn_data$Temp))
+t_pred <- c(22:17)
+T_pred <- (t_pred - attr(T_scale, 'scaled:center'))/attr(T_scale, 'scaled:scale')
+
+### Create prediction matrix
+pred_mat = expand.grid(list(int = 1,
+                            T = T_pred,
+                            Q = Q_pred, 
+                            antQ = antQ_pred))
+
+pred_mat_unsc <- expand.grid(list(T = t_pred,
+                            Q = q_pred, 
+                            antQ = antq_pred))
+
+lp_pred <- list()
+for (m in 1:max(spawn_data$site_no)){
+  # Calculate counterfactual estimates from prediction matrix:
+  lp_pred[[m]] <- 
+    
+    # each group is 6000 draws vector * 810 transposed counterfactuals
+    
+    # global intercept:
+    draws$alpha_int %*% t(pred_mat$int) + 
+    
+    # effect of flow:
+    (draws$beta_Q[,m] %*% t(pred_mat$Q)) * 
+                            
+    # For effect of predicted mean temperature threshold on flow
+    boot::inv.logit((1 + draws$T_gradient) %*% t(pred_mat$T - median(draws$T_thresh))) + 
+
+        # Site effect:
+    draws$alpha_site[,m] +
+        
+    # Antecedent flow effect:
+    draws$beta_antQ[,m] %*% t(pred_mat$antQ)
+}
+
+p_pred <- list()
+#mean_pred <- as.data.frame(matrix(nrow = nrow(pred_mat), ncol = length(lp_pred)))
+#names(mean_pred) <- site_lookup$Site
+
+quantiles_list <- list()
+
+
+for (i in 1:length(lp_pred)){
+  quantiles_list[[i]] <- as.data.frame(pred_mat_unsc)
+  p_pred[[i]] <- boot::inv.logit(lp_pred[[i]])   ## in a single sample
+  quantiles_list[[i]]$lower_pred <- apply(p_pred[[i]], 2, FUN = quantile, probs = 0.025)
+  quantiles_list[[i]]$med_pred <- apply(p_pred[[i]], 2, FUN = median)
+  quantiles_list[[i]]$upper_pred <- apply(p_pred[[i]], 2, FUN = quantile, probs = 0.975)
+}
+
+col1 = rgb(0.2, 0.2, 0.8, 0.25)
+
+# par(mar = c(0.5, 0.5, 0, 0))
+
+# lo <- layout(matrix(c(21,1,6,11,16,
+#                     21,2,7,12,17,
+#                     21,3,8,13,18,
+#                     21,4,9,14,19,
+#                     21,5,10,15,20,
+#                     22,22,22,22,22), byrow = TRUE), widths = c(2, 5, 5, 5, 5), heights = c(5, 5, 5, 5, 5, 2))
+
+lo <- layout(matrix(c(5,1,2,
+                      5,3,4,
+                      0,6,6), nrow = 3, byrow = T), widths = c(1, 5, 5), heights = c(5, 5, 1))
+
+par(mar = c(2, 2, 2, 2))
+# par(oma = c(3.5, 5, 0, 1))
+# par(mfrow = c(1, 4))
+
+# New plot for Angus
+site_lookup <- data.frame(Site = unique(spawn_data$Site),
+                          Site_code = unique(spawn_data$Site_Code),
+                          site_no = unique(spawn_data$site_no))
+
+for (i in 1:length(quantiles_list)){
+  
+  Q_20C <- quantiles_list[[i]][quantiles_list[[i]]$T == 20,]
+    
+  # higher temperature curve (22C):
+  antQ2k_20C <- Q_20C[Q_20C$antQ == 2000,]
+
+  plot(antQ2k_20C$Q, 
+       antQ2k_20C$med_pred, 
+       ylim = c(0,1), xlim = c(0, max(antQ2k_20C$Q)), 
+       type = "n", xaxt = "n", yaxt = "n", ylab = "", xlab = "")
+  axis(1, at = c(0, 20000, 40000))
+  axis(2, at = c(0, 0.5, 1))
+  lines(antQ2k_20C$Q, antQ2k_20C$med_pred)
+  polygon(c(antQ2k_20C$Q, rev(antQ2k_20C$Q)), 
+          c(antQ2k_20C$lower_pred, rev(antQ2k_20C$upper_pred)), 
+          col=col1, border=NA)
+
+  title(main = paste0(c("Pyke Road", "Loch Garry", "McCoy's", "Yambuna")[i], ": ", "20°C"), adj = 0.05)
+#    if (i == 1){
+#      title(ylab = "Probability of occurrence", line = 2.5)
+#    }
+#  title(xlab = "Flow discharge (ML/day)", line = 2.5)
+  # to plot y axis labels on first column only:
+}
+plot.new()
+title(ylab = "Probability of occurrence", line = -1, cex.lab = 1.5)
+plot.new()
+title(xlab = "Flow discharge (ML/day)", line = -1, cex.lab = 1.5)
+
+
+```
+
+### <!--# 2.4. Fish size class catch frequency  -->
+
+<!--# Fish size class catch frequency for the two most abundant large-bodied native fish species, Maccullochella peelii (Murray cod) and Macquaria ambigua (Golden perch), at all GRaNT area MER sites across sampling years 2020, 2021, 2023 and 2025 is shown in @fig-fish_catch. -->
+
+<!--# The population structure of M. peelii varied between survey years. In 2020 and 2021, the population structure consisted mostly of small fish (50 mm to 300 mm), with the majority of fish lengths falling within the range of 100 mm to 200 mm. The population structure in 2025 consisted mostly of larger fish (300 mm to 700 mm). A small number of large fish (body length >700 mm) were caught across all years. -->
+
+<!--# The population structure of M. ambigua was generally consistent across survey years. The majority of fish caught were between 300 mm and 500 mm in length, of which the highest number of catches was observed in 2025, and ranging approximately 400 mm to 450 mm. Several small fish less than 100 mm in length were caught in 2020. -->
+
+```{r}
+#| label: fig-fish_catch
+#| echo: false
+#| fig-width: 6
+#| fig-height: 5
+#| fig-cap: "Fish size class catch frequency of Maccullochella peelii (Murray cod, upper panel) and Macquaria ambigua (Golden perch, lower panel) at all GRaNT area MER sites across sampling years 2020, 2021, 2023 and 2025. The number of fish caught is shown in the y-axis, and the number of surveys conducted at each site is shown in the x-axis."
+#| eval: false
+
+
+# read in fish catch data:
+fish_catches_all_years <- read.csv("data/fish_catches_all_years_perch_and_cod.csv")
+fish_catches_all_years$Year <- substr(fish_catches_all_years$Date, 1, 4) # Extract year from date
+
+# Add count to species labels
+fish_catches_all_years$Species_n <- NA
+for (i in 1:length(unique(fish_catches_all_years$Species))){
+  fish_catches_all_years$Species_n[fish_catches_all_years$Species == unique(fish_catches_all_years$Species)[i]] <- paste0(fish_catches_all_years$Species[fish_catches_all_years$Species == unique(fish_catches_all_years$Species)[i]], " (n = ", sum(fish_catches_all_years$Species == unique(fish_catches_all_years$Species)[i]), ")")
+}
+
+# Add count to year labels:
+fish_catches_all_years$Year_n <- NA
+for (i in 1:length(unique(fish_catches_all_years$Year))){
+  fish_catches_all_years$Year_n[fish_catches_all_years$Year == unique(fish_catches_all_years$Year)[i]] <- paste0(fish_catches_all_years$Year[fish_catches_all_years$Year == unique(fish_catches_all_years$Year)[i]], " (n = ", sum(fish_catches_all_years$Year == unique(fish_catches_all_years$Year)[i]), ")")
+}
+
+# Histogram for each species, stacked by year, for different size classes (weight):
+ggplot(fish_catches_all_years, aes(x = Length_mm, fill = Year_n)) +
+  geom_histogram(binwidth = 50, position = "stack", color = "black") +
+  facet_wrap(~Species_n, nrow = 2) +
+  labs(x = "Length (mm)", y = "Count", fill = "Year") +
+#  scale_fill_brewer(palette = "Set1") +
+  scale_fill_grey() +
+  theme_minimal() +
+  theme_bw() + 
+  theme(panel.grid.major = element_blank(), panel.grid.minor = element_blank())
+
+
+
+```
+
+\newpage
+
+## 3. Analytical methods
+
+The following sections 3 and 4 are dedicated to the analytical methods and rationale used to develop and evaluate the model presented in this document. These sections are not intended to be reported in the final report, but are included here for transparency and reproducibility of the analyses.
+
+### 3.1. Preparing data for Stan
+
+The analyses in this document take inputs of M. ambigua larvae counts, coerced to presence (1) or absence (0), at four sites along the Goulburn River: Pyke Road, Loch Garry, McCoy's Bridge, and Yambuna. Flow and temperature data for each site was provided in datasets covering years 2010-2024, where the exact location of each survey varied slightly between years due to difficulties accessing sites. Due to unusual flow patterns in 2022, larval occurrence observations from that survey have been excluded from the analysis. Flow, antecedent flow and temperature variables were scaled prior to model sampling.
+
+The dataset was compiled and cleaned in `data_management_GRANT_MER2.0_2026.qmd`. The following code chunk prepares the data for analysis in Stan:
+
+```{r}
+#| label: prepare_data
+#| output: false
+#| echo: true
+
+# load from data folder (eventually from excel file):
+spawn_data <- readRDS(file = "data/spawn_data.RData")
+
+# Remove flow NAs
+spawn_data <- spawn_data[!is.na(spawn_data$Q_ML_d),]
+spawn_data <- spawn_data[!spawn_data$Q_5wk == "NaN",]
+
+
+# Remove year 2022 and any other poorly-fit data:
+spawn_data <- spawn_data[spawn_data$Year != 2022,] # Remove 2022 data
+spawn_data <- spawn_data[spawn_data$Year >= 2014,]
+spawn_data$survey_no <- as.numeric(as.factor(spawn_data$Year)) # Convert survey_no to numeric
+
+# Get Stan data ----
+Q <- spawn_data$Q_ML_d # Flow data
+Q5_wk <- spawn_data$Q_5wk
+V <- spawn_data$V # Velocity data
+T <- as.numeric(spawn_data$Temp) # Temperature data
+site_no <- spawn_data$site_no # site_nos: 
+
+# 1 - Pyke Road 
+# 2 - Loch Garry
+# 3 - McCoy's Bridge
+# 4 - Yambuna
+
+net_no <- spawn_data$Net # Net data
+n_site <- max(spawn_data$site_no) # Total number of sites
+survey_no <- spawn_data$survey_no # Survey data: Year = survey no.
+n_survey <- max(spawn_data$survey_no) # Total number of surveys - 14 
+n_net <- max(spawn_data$Net)  # Total number of nets - 3
+y <- spawn_data$Larvae # Larvae data
+y <- as.numeric(y > 0) # Occurrence data: 0 or 1
+
+# To save as an RData file:
+
+spawn_env <- list(Q = Q,
+                  antQ = Q5_wk,
+                  V = V, 
+                  T = T,
+                  site_no = site_no, 
+                  net_no = net_no, 
+                  survey_no = survey_no, 
+                  year = spawn_data$Year,
+                  y = y)
+saveRDS(spawn_env, file = "data/spawn_env.RData")
+
+Q_scale <- as.numeric(scale(Q)) # Scaled flow
+Q5_wk_scale <- as.numeric(scale(Q5_wk)) # Scaled antecedent flow
+T_scale <- as.numeric(scale(T)) # Scaled temperature
+
+# (4) For velocity V with 5wk prior discharge (Run this one for Velocity)
+standata <- list(y = y, 
+                 n_obs = length(y),
+                 n_survey = n_survey,
+                 n_site = n_site,
+                 n_net = n_net,
+                 survey_no = survey_no,
+                 site_no = site_no,
+                 net_no = net_no,
+                 T = T_scale,            # Scaled Temperature
+#                  V = (V - mean(V))/sd(V), # Scaled velocity - not used
+                 Q = Q_scale,            # Scaled flow
+                 antQ = Q5_wk_scale,     # Prior discharge scale
+
+                 # Untransformed, non-model data
+                 Q_env = Q,              # Untransformed flow
+                 antQ_env = Q5_wk,       # Untransformed antecedent flow
+                 T_env = T,              # Untransformed temperature
+                 year = spawn_data$Year  # Untransformed year
+) 
+
+saveRDS(standata, file = "data/spawn_standata.RData")
+
+```
+
+### 3.2. Sampling the model with Stan
+
+I assessed the model stability and efficiency by inspecting the diagnostic outputs of the model. Parameters were tuned to achieve the following conditions, based on recommendations by @vehtari2021:
+
+-   No incidence of divergent transitions
+
+-   All parameter $\hat{R}$ values within 0.99 \< $\hat{R}$ \< 1.01 (convergence implied at $\hat{R}$ = 1)
+
+-   All Bulk and Tail Effective Sample Sizes (ESS) \> 400 (100 per chain)
+
+-   EBFMI \> 0.3 for all chains (close to 1 is ideal)
+
+To achieve the conditions listed above, I set all priors to a weakly-informative standard normal distribution ($Normal(0, 1)$), then iteratively adjusted the prior to allow greater exploration of the posterior. Sampler control options (such as adapt_delta and max_treedepth) were not adjusted from their default setting. We also avoided thinning the posterior distribution as a means of controlling autocorrelation between chains [@link2012].
+
+```{r}
+#| label: model_sampling
+#| eval: false
+#| output: false
+#| echo: true
+
+# Run Stan model to get draws parameters ----
+# Call the rstan package
+rstan_options(auto_write = TRUE)
+options(mc.cores = parallel::detectCores())
+
+standata <- readRDS("data/spawn_standata.RData")
+# spawn_env <- readRDS("data/spawn_env.RData")
+
+# Useful code for switching between Q and V:
+# standata$Q <- standata$V # If running this line, be mindful that Q will be velocity
+standata$V <- NULL # Removes V from dataset
+
+Spawn <- stan(file = "stancode/fishlarvae_Q_pa_rwalk.stan", # Stan model for Occurrence Model
+              data = standata,
+              iter = 1000,
+              chains = 4, 
+              seed = proj_seed,
+              verbose = F) 
+
+# Check ESS diagnostics
+diag <- as.data.frame(monitor(Spawn, warmup = 0, print = FALSE))
+diag_ESS <- diag[c("mean", "sd", "2.5%", "97.5%", "n_eff", "Bulk_ESS", "Tail_ESS", "Rhat")]
+
+# Bulk_ESS, Tail_ESS and n_eff should all be above 400
+# R-hat should be below 1.01 (but depends on the number of parameters)
+min(diag$Bulk_ESS) # 770 - good!
+min(diag$Tail_ESS) # 725 - good!
+min(na.omit(diag$n_eff))    # 514 - good!
+max(diag$Rhat)     # 1.01513 - not bad
+check_energy(Spawn) # 1.0286678 0.9625090 0.9260812 0.9640159. All close to 1 - good!
+
+draws <- extract(Spawn, inc_warmup = FALSE) # Extract the draws parameters
+saveRDS(draws, "draws/spawn_draws.RData")
+
+```
+
+## 4. Supplementary material
+
+### 4.1. Prior selection
+
+This section contains a detailed overview of all priors in the model in section **1.1. Model overview**. Unless stated otherwise, parameters were specified using weakly-informative priors. For most normally-distributed priors, we selected an expected mean and standard deviation that allowed Markov Chain Monte Carlo (MCMC) sampling to "explore" the posterior distribution. Unless otherwise specified, all normally-distributed priors were initialized as a standard normal prior (i.e., $Normal(0, 1)$, then adjusted to meet convergence and efficiency requirements [@standevelopmentteam2022], and posterior distributions were sufficiently explored by the MCMC sampler. Non-centered parameterisations were specified to separate the location of hierarchical parameters, which enhance exploration of the posterior distribution. This was achieved by modelling a latent parameter (usually denoted by $\eta$), which was then transformed by a mix of hyperpriors (usually $\mu$ and $\sigma$) and/or adaptive priors [@standevelopmentteam2022, @mcelreath2020].
+
+#### 4.1.1. Main (fixed) effects
+
+The model contains 2 main effects: daily flow, as $\beta_{1j}$ associated with the covariate Q, and mean daily antecedent flow in the 5-week period prior, as $\beta_{2j}$ associated with the covariate $L$, and temperature, as $\beta_{3,j}$, associated with the covariate T. Each were drawn from site-level non-centered hyperpriors with mean $\hat\beta$ for each of the covariates $\beta_{1j}$, $\beta_{2j}$ and $\beta_{3j}$ (henceforth refered to as set $m$), and untransformed naive site-level location $\tilde\beta_{m[j]}$. The transformed estimate for $\beta_m$ is given by the additive model of each site-level ($\tilde\beta_{m[j]}$) and global ($\hat\beta_m$) estimate:
+
+$$
+\begin{align}
+\alpha &\sim Normal(0,1) \\
+\beta_{1j} &= \hat\beta_1 + \tilde\beta_{1j} \\
+\beta_{2j} &= \hat\beta_2 + \tilde\beta_{2j} \\
+\hat\beta_{1,2j} &\sim Normal(0, 1) \\
+\tilde\beta_{1,2j} &\sim Normal(0, 1) \\
+\end{align}
+$$
+
+#### 4.1.2. Random effects
+
+The model contains three random effects accounting for methodological and temporal dependencies (site, net and survey year). The effect of site ($\alpha_{site}$) was modelled as a hierarchical prior, with a global hyperprior ($\hat\alpha_{site}$) governing the mean between site-specific effects ($\tilde\alpha_{site}$):
+
+$$
+\begin{align}
+\alpha_{site[j]} &=  \hat\alpha_{site} + \tilde\alpha_{site[j]} \\
+\hat\alpha_{site} &\sim Normal(0, 1) \\
+\tilde\alpha_{site[j]} &\sim Normal(0, 1)
+\end{align}
+$$
+
+The effect of sampling net was hierarchically modeled similarly to site, where the influence of net number ($\alpha_{net}$) was modeled with a global variance hyperprior ($\hat\alpha_{net}$) between net-specific means ($\tilde\alpha_{net}$):
+
+$$
+\begin{align}
+\alpha_{net[k]} &=  \hat\alpha_{net} + \tilde\alpha_{net[k]} \\
+\hat\alpha_{net} &\sim Normal(0, 1) \\
+\tilde\alpha_{net[k]} &\sim Normal(0, 1)
+\end{align}
+$$
+
+The effect of sampling year was also specified similarly to site and net, with the overall effect of each year ($\alpha_{survey}$) modeled with a mean hyperprior ($\hat\alpha_{survey}$) and latent unpooled survey year effect ($\tilde\alpha_{survey}$):
+
+$$
+\begin{align}
+\alpha_{survey[m]} &=  \hat\alpha_{survey} + \tilde\alpha_{survey[m]} \\
+\hat\alpha_{survey} &\sim Normal(0, 1) \\
+\tilde\alpha_{survey[m]} &\sim Normal(0, 1)
+\end{align}
+$$
+
+#### 4.1.3. Effect of temperature on flow
+
+The inclusion/exclusion effect of temperature was modeled to simulate a conditional function in previous uses, adapted to allow for gradient evaluation. A latent temperature threshold ($T_\theta$) was specified to exclude the effect of flow if it exceeded the observed temperature (given by $T_i - T_\theta$). An adaptive scalar ($\tau$) was specified to allow the temperature threshold to influence the flow parameter more strongly if the posterior parameter space would allow. This was specified as a diffuse exponential prior ($\eta$), adding 1 to ensure the scale was centered on the latent threshold:
+
+$$
+\begin{align}
+T_\theta &\sim normal(0, 1) \\
+\tau &= 1 + \eta \\
+\eta &\sim exp(0.01) \\
+logit(\theta_{Ti}) &= \tau(T_i - T_\theta) 
+\end{align}
+$$
+
+#### 4.1.4. Uncorrelated error
+
+Statistical error not correlated with random effects was modeled for each observation $i$, with a non-centered parameterisation comprised of a global mean $\mu_\epsilon$, global variance $\sigma_\epsilon$, and latent effect $\eta_{\epsilon[i]}$:
+
+$$
+\begin{align}
+\epsilon_{i} &= \hat\epsilon + \tilde\epsilon_i \\
+\hat\epsilon &\sim Normal(0, 1) \\
+\tilde\epsilon_i &\sim Normal(0, 1) \\
+\end{align}
+$$
+
+### 4.2. Posterior predictive accuracy
+
+The posterior predictive accuracy of the model was assessed by comparing the posterior predictions of fish larvae occurrence to the observed data. This was done by (1) calculating the proportion of correctly predicted occurrences (true presence or true absence) across all observations, and (2) by summarising the posterior predicted number of sites with larvae expected in each year.
+
+#### 4.2.1. Detection accuracy
+
+Prediction accuracy was very high for fish larvae absences (median = 0.97, 95% BCI = 0.82 - 0.99), and low for larvae presence (median = 0.4, 95% BCI = 0.06 - 0.99; @fig-detection_accuracy). This is not surprising as larvae occurred in only `r sum(standata$y) # 87` of the `r length(standata$y) # 1109` observations (6.59%).
+
+```{r}
+#| label: fig-detection_accuracy
+#| echo: false
+#| fig-width: 8
+#| fig-height: 5
+#| fig-cap: "Proportion of correctly predicted occurrences (true presence or true absence) of M. ambigua larvae across all observations. Occurrence was predicted from Bernoulli trials, with likelihood derived from Bayesian model posterior coefficients (logit(mu))."
+
+# read in stan data:
+standata <- readRDS("data/spawn_standata.RData")
+spawn_env <- readRDS("data/spawn_env.RData")
+
+### read in draws:
+draws <- readRDS("draws/spawn_draws.RData")
+n_draws <- nrow(draws$mu) # Number of draws
+
+### derive posterior occurrence probabilities:
+# p_occurrence <- boot::inv.logit(draws$mu)
+obs <- standata$y
+pred <- draws$y_pred
+
+
+### detection metrics (det_false and abs_false not used):
+det_true <- abs_true <- det_false <- abs_false <- rep(0, times = length(obs))
+
+for (i in 1:n_draws){
+#  pred[i,] <- rbinom(n = ncol(p_occurrence), size = 1, prob = p_occurrence[i,])
+  det_true <- det_true + as.numeric(pred[i,] == 1 & obs == 1)/n_draws
+  abs_true <- abs_true + as.numeric(pred[i,] == 0 & obs == 0)/n_draws
+#  det_false <- det_false + as.numeric(pred[i,] == 1 & obs == 0)/nrow(p_occurrence)
+#  abs_false <- abs_false + as.numeric(pred[i,] == 0 & obs == 1)/nrow(p_occurrence)
+}
+
+### compile predicted occurrence accuracies into a dataframe:
+det_all <- data.frame(detection = c(rep("P_TRUE", times = length(det_true[obs == 1])),
+                                    rep("A_TRUE", times = length(abs_true[obs == 0]))),
+                      value = c(det_true[obs == 1], 
+                                abs_true[obs == 0]))
+
+# quantile(det_true[obs == 1], probs = c(0.025, 0.5, 0.975))
+# quantile(abs_true[obs == 0], probs = c(0.025, 0.5, 0.975))
+
+library(beanplot)
+beanplot(det_all$value ~ det_all$detection, 
+         horizontal = TRUE,
+         log = "",
+         names=c("Absence",  "Presence"), 
+         xlab = "Proportion of posterior predictions matching observed larval occurrences",
+         col=c("white", "grey"))
+
+# # relative to observed prediction
+# r_pred <- p_occurrence
+# r_det_true <- r_det_false <- p_occurrence
+# 
+# for (j in 1:ncol(p_occurrence)){
+#   r_pred[,j] <- rbinom(n = n_draws, size = 1, prob = p_occurrence[,j])
+#   r_det_true[,j] <- as.numeric(r_pred[,j] == 1 & obs[j] == 1)
+#   r_det_false[,j] <- as.numeric(r_pred[,j] == 1 & obs[j] == 0)
+# #  det_false <- det_false + as.numeric(pred[i,] == 1 & obs == 0)/nrow(p_occurrence)
+# #  abs_false <- abs_false + as.numeric(pred[i,] == 0 & obs == 1)/nrow(p_occurrence)
+# }
+# 
+# true_per_chain <- apply(r_det_true, 1, FUN = sum)
+# false_per_chain <- apply(r_det_true, 1, FUN = sum)
+# 
+# all_per_chain <- true_per_chain + false_per_chain
+
+```
+
+#### 4.2.2 Yearly Observed vs Expected
+
+Expected site- and survey-level occurrences were tested by summarising median and 95% Bayesian Credible Intervals (BCI) for estimated probabilities of occurrence in each site and year, permitting an assessment of group-level prediction accuracy for each site-year combination. We performed a linear regression with predictions as the predictor variable and observations as the response variable [@pineiro2008]. We inferred predictive accuracy from the coefficient of determination ($R^2$), and coefficients for intercept and slope; an intercept equal to 0 and regression slope equal to 1 implies the predicted data predicts observed data with the highest accuracy.
+
+```{r}
+#| label: fig-O_vs_P
+#| echo: false
+#| fig-width: 8
+#| fig-height: 4
+#| fig-cap: "Expected mean number of larvae across all sites and survey years (44 points total), grouped by all observations (A), observations with temperatures less than the estimated threshold of 18.57 degrees celcius (B), and temperatures greater than the threshold (C). Lines extending horizontally from each point indicate the 95% posterior Bayesian Confidence Interval (BCI) for each site and year. Points are symbol coded by site (Loch Garry = square, McCoy's Bridge = circle, Pyke Road = triangle, Yambuna = cross). "
+
+# get site and year index:
+year <- standata$survey
+site_no <- standata$site
+p_occurrence_O_vs_P <- p_occurrence <- boot::inv.logit(draws$mu) # Posterior occurrence probabilities
+
+# create subset above temperature threshold:
+threshold <- draws$T_thresh * sd(spawn_env$T) + mean(spawn_env$T)
+T_median <- median(threshold)
+
+p_occurrence_O_vs_P_lowT <- p_occurrence[,spawn_data$Temp < T_median]
+p_occurrence_O_vs_P_highT <- p_occurrence[,spawn_data$Temp > T_median]
+
+p_list <- list(T_all = p_occurrence_O_vs_P, T_low = p_occurrence_O_vs_P_lowT, T_high = p_occurrence_O_vs_P_highT)
+year_group_list <- list()
+site_group_list <- list()
+temp_group_list <- list(1:length(obs), which(spawn_data$Temp < T_median), which(spawn_data$Temp > T_median))
+obs_per_site_list <- list()
+mean_p_per_site_list <- list()
+
+for (i in 1:length(temp_group_list)){
+  t_i <- temp_group_list[[i]]
+  pred_per_site <- aggregate(t(p_occurrence[,t_i]) ~ as.factor(site_no[t_i]) + as.factor(year[t_i]), FUN = sum)
+  year_group_list[[i]] <- pred_per_site[,1]
+  site_group_list[[i]] <- pred_per_site[,2]
+  pred_per_site <- pred_per_site[, -c(1,2)]
+  mean_p_per_site_list[[i]] <- apply(pred_per_site, 1, FUN = mean)
+  
+  obs_per_site <- aggregate(obs[t_i] ~ as.factor(site_no[t_i]) + as.factor(year[t_i]), FUN = sum)
+  obs_per_site$mean_p <- apply(pred_per_site, 1, FUN = mean)
+  obs_per_site$lower <- apply(pred_per_site, 1, FUN = quantile, probs = 0.025)
+  obs_per_site$upper <- apply(pred_per_site, 1, FUN = quantile, probs = 0.975)
+  # add to list 
+  obs_per_site_list[[i]] <- obs_per_site
+}
+
+# # Calc for all temepratures
+# pred_per_site <- aggregate(t(p_occurrence_O_vs_P) ~ as.factor(site_no) + as.factor(year), FUN = sum)
+# year_group <- pred_per_site[,1]
+# site_group <- pred_per_site[,2]
+# 
+# pred_per_site <- pred_per_site[, -c(1,2)]
+# mean_p_per_site <- apply(pred_per_site, 1, FUN = mean)
+# 
+# obs_per_site <- aggregate(obs ~ as.factor(site_no) + as.factor(year), FUN = sum)
+# obs_per_site$mean_p <- apply(pred_per_site, 1, FUN = mean)
+# obs_per_site$lower <- apply(pred_per_site, 1, FUN = quantile, probs = 0.025)
+# obs_per_site$upper <- apply(pred_per_site, 1, FUN = quantile, probs = 0.975)
+
+lo <- layout(matrix(c(4,1,2,3,0,5,5,5), nrow = 2, byrow = TRUE), widths = c(1.5,5,5,5), heights = c(5,1))
+par(mar = c(2, 1, 2, 1))
+lwd <- max(obs_per_site$upper)*0.02
+
+for (t in 1:length(temp_group_list)){
+  obs_per_site <- obs_per_site_list[[t]]
+  year_group <- year_group_list[[t]]
+  site_group <- site_group_list[[t]]
+    
+  rsq <- summary(lm(obs_per_site$obs ~ 1 + obs_per_site$mean_p))
+  obs_jitter <- obs_per_site$obs + runif(length(obs_per_site$obs), -0.2, 0.2)
+
+  plot(obs_per_site$mean_p, obs_per_site$obs, 
+    xlim = c(0, max(obs_per_site$upper)*1.1),
+    ylim = c(0, max(obs_per_site$obs)*1.1),
+    ylab = "",
+    xlab = "",
+    type = "n",
+    axes = FALSE)
+    for (i in 1:length(obs_per_site$obs)){
+             points(obs_per_site$mean_p[i], 
+             obs_jitter[i], 
+             pch = as.integer(year_group[i])-1, 
+#             col = c("red3", "blue3", "orange", "purple")[as.integer(year_group[i])], # IBM design colour palette
+             cex = 2
+)
+      lines(c(obs_per_site$lower[i], obs_per_site$upper[i]),
+            c(obs_jitter[i], obs_jitter[i]),
+            col = "black")
+
+      # Adds a little bracket to each error bar:
+      lines(c(obs_per_site$lower[i], obs_per_site$lower[i]),
+            c(obs_jitter[i] + lwd, obs_jitter[i] - lwd),
+            col = "grey60")
+      lines(c(obs_per_site$upper[i], obs_per_site$upper[i]),
+            c(obs_jitter[i] + lwd, obs_jitter[i] - lwd),
+            col = "grey60")
+
+  }
+  axis(1); axis(2, las = 1); box(bty = 'l')
+  abline(0,1)
+  abline(lm(obs_per_site$obs ~ 1 + obs_per_site$mean_p), lty = 3)
+  title(main = paste0(c("A. All temperatures", "B. Temperature < 18.6", "C. Temperature > 18.6")[t]), adj = 0, font.main = 1, line = 1)
+  title(main = paste0("  y = ", round(rsq$coefficients[2,1], 2), "x - ", abs(round(rsq$coefficients[1,1], 2)),
+                       "\n  R² = ", round(rsq$adj.r.squared, 3)
+#                       "\n  RMSD(CV) = ", round(rmsd, 2), " (", round(cv_rmsd, 2)*100, "%)",
+#                       "\n  Fid = ", round(pred_in/length(obs_per_site$obs), 2), " (", pred_out, ")" 
+    ), adj = 0, line = -2, font.main = 1, cex.main = 1)
+}
+# pred_out <- pred_in <- 0
+plot.new()
+title(ylab = "Observed number of sites\nand years with larvae present", line = -3, cex.lab = 1.2)
+plot.new()
+title(xlab = "Expected number of sites and years with larvae present", line = -1, cex.lab = 1.2)
+
+```
+
+## 5. References

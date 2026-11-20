@@ -25,10 +25,14 @@ parameters {
   // Flow response Q:
   real mu_beta_Q; // Mean value of beta_Q and beta_antQ
   vector[n_site] beta_Q_raw; 		// Effect of discharge (beta_Q)
+  real<lower=0> sigma_Q; // Standard deviation of beta_Q
+  // vector[n_site] beta_Q; 		// Effect of discharge (beta_Q)
   
   // Antecedent flow response antQ:
   real mu_beta_antQ; // Mean value of beta_Q and beta_antQ
   vector[n_site] beta_antQ_raw; 	// Effect of antecedent flow - prior 5wk discharge (beta_antQk)
+  real<lower=0> sigma_antQ; // Standard deviation of beta_antQ
+  // vector[n_site] beta_antQ; 	// Effect of antecedent flow - prior 5wk discharge (beta_antQk)
   
   // Effect of net:
   vector[n_net] alpha_net_raw; 	// Random effect of each drift net location (alpha_net) 
@@ -58,8 +62,8 @@ transformed parameters {
   vector[n_net] alpha_net =  alpha_net_raw * sigma_net; 	// Random effect of each drift net location (alpha_net) 
   vector[n_survey] alpha_survey = alpha_survey_raw * sigma_survey; 	// Random effect of each year (alpha_survey)
   vector[n_site] alpha_site = alpha_site_raw * sigma_site; 	// Random effect of site (alpha_site) - driven by site specific conditions
-  vector[n_site] beta_Q = mu_beta_Q + beta_Q_raw; 		// Effect of discharge (beta_Q)
-  vector[n_site] beta_antQ = mu_beta_antQ + beta_antQ_raw; 	// Effect of antecedent flow - prior 5wk discharge (beta_antQk)
+  vector[n_site] beta_Q = mu_beta_Q + beta_Q_raw * sigma_Q; 		// Effect of discharge (beta_Q)
+  vector[n_site] beta_antQ = mu_beta_antQ + beta_antQ_raw * sigma_antQ; 	// Effect of antecedent flow - prior 5wk discharge (beta_antQk)
 //    real T_thresh; // non-centered Temperature threshold
   vector[n_obs] mu; // Probability of y
   array[n_obs] real theta_T; // Temperature inclusion term (Inc_temp)
@@ -97,16 +101,22 @@ model {
   alpha_net_raw ~ std_normal();    // Random effect of each drift net location (alpha_net)
   alpha_survey_raw ~ std_normal(); // Random effect of each year (alpha_survey)
   
-  sigma_site ~ std_normal();          // Mean value of alpha_site
-  sigma_net ~ std_normal();           // Mean value of alpha_net
-  sigma_survey ~ std_normal();        // Mean value of alpha_survey
+  sigma_site ~ student_t(3,0,1);          // Mean value of alpha_site
+  sigma_net ~ student_t(3,0,1);           // Mean value of alpha_net
+  sigma_survey ~ student_t(3,0,1);        // Mean value of alpha_survey
   
   // Fixed effects:
   beta_Q_raw ~ std_normal();       // Effect of discharge (beta_Q)
-  mu_beta_Q ~ std_normal(); 		  // Mean value of beta_Q
-  
   beta_antQ_raw ~ std_normal();    // Effect of antecedent flow - prior 5wk discharge (beta_antQ)
+
+  mu_beta_Q ~ std_normal(); 		  // Mean value of beta_Q
   mu_beta_antQ ~ std_normal(); 		// Mean value of beta_Q
+  
+  sigma_Q ~ student_t(3,0,1); 		  // Standard deviation of beta_Q
+  sigma_antQ ~ student_t(3,0,1); 		  // Standard deviation of beta_antQ
+  
+  // beta_Q ~ std_normal(); 		  // Effect of discharge (beta_Q)
+  // beta_antQ ~ std_normal(); 		// Effect of antecedent flow - prior 5wk discharge (beta_antQ)
   
   // Error term:
   // epsilon_raw ~ std_normal();

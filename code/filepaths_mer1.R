@@ -1,11 +1,12 @@
 ### ----- Setup script ----- ###
 
 # Setting up filepaths for the project
+root_wd <- "/Users/tewilkins/Library/CloudStorage/OneDrive-TheUniversityofMelbourne-GoulburnFlowMER/MER 1.0 (2019-24)/"
 
-MER1_Y5_wd <- "/Users/tewilkins/Library/CloudStorage/OneDrive-SharedLibraries-TheUniversityofMelbourne/Goulburn Flow MER - Documents/MER 1.0 (2019-24)/Year 5 - 2023-24/2023-24 data/"
-MER1_Y4_wd <- "/Users/tewilkins/Library/CloudStorage/OneDrive-SharedLibraries-TheUniversityofMelbourne/Goulburn Flow MER - Documents/MER 1.0 (2019-24)/Year 4 - 2022-23/2022-23 data/"
-MER1_Y3_wd <- "/Users/tewilkins/Library/CloudStorage/OneDrive-SharedLibraries-TheUniversityofMelbourne/Goulburn Flow MER - Documents/MER 1.0 (2019-24)/Year 3 - 2021-22/"
-MER1_Y2_wd <- "/Users/tewilkins/Library/CloudStorage/OneDrive-SharedLibraries-TheUniversityofMelbourne/Goulburn Flow MER - Documents/MER 1.0 (2019-24)/Year 2 - 2020-21/"
+MER1_Y5_wd <- paste0(root_wd, "Year 5 - 2023-24/2023-24 data/")
+MER1_Y4_wd <- paste0(root_wd, "Year 4 - 2022-23/2022-23 data/")
+MER1_Y3_wd <- paste0(root_wd, "Year 3 - 2021-22/")
+MER1_Y2_wd <- paste0(root_wd, "Year 2 - 2020-21/")
 
 
 # Fish larvae data folders

@@ -25,6 +25,11 @@ parameters {
   real mu_T; // Mean effect of temperature on metabolism
   real mu_L; // Mean effect of light on metabolism
   real mu_site; // Mean effect of site on metabolism
+
+  real<lower=0> sigma_Q; // Mean effect of discharge on metabolism
+  real<lower=0> sigma_T; // Mean effect of temperature on metabolism
+  real<lower=0> sigma_L; // Mean effect of light on metabolism
+  real<lower=0> sigma_site; // Mean effect of site on metabolism
   
   vector[n_site] Q_raw; // Raw effect of discharge on metabolism
   vector[n_site] T_raw; // Raw effect of temperature on metabolism
@@ -34,10 +39,10 @@ parameters {
 
 transformed parameters{
   vector[n_obs] mu; // Mean metabolism - mean of y
-  vector[n_site] beta_Q = mu_Q + Q_raw; // Effect of discharge on metabolism for each site
-  vector[n_site] beta_T = mu_T + T_raw; // Effect of temperature on metabolism for each site
-  vector[n_site] beta_L = mu_L + L_raw; // Effect of light on metabolism for each site
-  vector[n_site] beta_site = mu_site + site_raw; // Random effect of site
+  vector[n_site] beta_Q = mu_Q + Q_raw * sigma_Q; // Effect of discharge on metabolism for each site
+  vector[n_site] beta_T = mu_T + T_raw * sigma_T; // Effect of temperature on metabolism for each site
+  vector[n_site] beta_L = mu_L + L_raw * sigma_L; // Effect of light on metabolism for each site
+  vector[n_site] beta_site = mu_site + site_raw * sigma_site; // Random effect of site
 
   vector[n_obs] delta_time; // Time difference between observations
   vector[n_obs] phi; // AR1 autocorrelation parameter
@@ -98,18 +103,22 @@ model {
   // Hyperpriors for discharge
   mu_Q ~ std_normal();
   Q_raw ~ std_normal();
+  sigma_Q ~ student_t(3,0,1);
   
   // Hyperpriors for temperature
   mu_T ~ std_normal();
   T_raw ~ std_normal();
+  sigma_T ~ student_t(3,0,1);
   
   // Hyperpriors for light
   mu_L ~ std_normal();
   L_raw ~ std_normal();
+  sigma_L ~ student_t(3,0,1);
   
   // Random effects priors
   mu_site ~ std_normal();
   site_raw ~ std_normal();
+  sigma_site ~ student_t(3,0,1);
 
   y ~ normal(mu, sigma); // Likelihood of the data given the model
 }
